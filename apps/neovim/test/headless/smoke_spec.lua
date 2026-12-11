@@ -35,6 +35,7 @@ assert(vim.wait(5000, function() return not store.stale and store.subscription.g
 local before_crash = bridge.child
 before_crash.terminate()
 assert(vim.wait(5000, function() return not store.stale and bridge.child and bridge.child ~= before_crash end), 'Automatic restart failed')
+dofile(assert(vim.env.HUMANLAYER_TEST_SPEC) .. '/attention_smoke_spec.lua')
 dofile(assert(vim.env.HUMANLAYER_TEST_SPEC) .. '/conversation_smoke_spec.lua')
 bridge.shutdown()
 assert(vim.wait(5000, function() return bridge.child == nil end), 'Owned Node child did not exit')

@@ -1,15 +1,18 @@
 import { PROTOCOL_VERSION, VERSION, ProtocolError, object, type Identity, type OverviewEvent } from './protocol.ts'
 import { createOverview, type OverviewSource } from './services/overview.ts'
+import { createRequests, type RequestSource } from './services/requests.ts'
 import { createSessions, type SessionSource } from './services/sessions.ts'
 
 export interface Backend {
 	initialize(input: unknown): Promise<Identity>
 	source: OverviewSource
 	sessions?: SessionSource
+	requests?: RequestSource
 }
 
 export function createHandlers(backend: Backend, notify: (method: string, params: unknown) => void) {
 	let ready = false
+	const requests = backend.requests && createRequests(backend.requests)
 	const sessions =
 		backend.sessions &&
 		createSessions(
@@ -83,6 +86,16 @@ export function createHandlers(backend: Backend, notify: (method: string, params
 			'session.close': (input: unknown) => requireSessions().close(input),
 			'session.toolDetail': (input: unknown) => requireSessions().detail(input),
 			'session.sendPrompt': (input: unknown) => requireSessions().sendPrompt(input),
+			'request.inspect': (input: unknown) => {
+				requireReady()
+				if (!requests) throw new ProtocolError(-32603, 'Could not load requests. Rebuild the bridge.')
+				return requests.inspect(input)
+			},
+			'request.respond': (input: unknown) => {
+				requireReady()
+				if (!requests) throw new ProtocolError(-32603, 'Could not respond to the request. Rebuild the bridge.')
+				return requests.respond(input)
+			},
 			'bridge.shutdown': () => {
 				ready = false
 				overview.close()

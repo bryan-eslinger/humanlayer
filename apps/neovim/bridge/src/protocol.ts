@@ -1,4 +1,4 @@
-export const PROTOCOL_VERSION = 2
+export const PROTOCOL_VERSION = 3
 export const VERSION = '0.1.0'
 
 export interface Identity {
@@ -13,6 +13,15 @@ export type Entity =
 	| { kind: 'project'; id: string; name: string }
 	| { kind: 'task'; id: string; name: string; projectId: string | null }
 	| { kind: 'session'; id: string; taskId: string; name: string; status: string; hostId: string }
+	| {
+			kind: 'request'
+			id: string
+			taskId: string
+			sessionId: string
+			name: string
+			requestKind: 'tool' | 'plan' | 'question'
+			revision: string
+	  }
 
 export type OverviewEvent = {
 	subscriptionId: string

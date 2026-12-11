@@ -2,6 +2,7 @@ import { setTimeout } from 'node:timers/promises'
 
 import type { Entity } from '../protocol.ts'
 import { ProtocolError, text } from '../protocol.ts'
+import { projectRequests, requestEntities, type RequestDetail } from '../services/attention.ts'
 import type { OverviewSource } from '../services/overview.ts'
 import type { Config } from './config.ts'
 import { Shape } from './shapes.ts'
@@ -71,16 +72,27 @@ export function normalize(projects: Row[], tasks: Row[], sessions: Row[], accoun
 	]
 }
 
-export function overviewSource(config: Config, token: () => Promise<string>, accountId: string): OverviewSource {
+export function overviewSource(
+	config: Config,
+	token: () => Promise<string>,
+	accountId: string,
+	attention?: (requests: RequestDetail[]) => void,
+): OverviewSource {
 	return {
 		async follow(signal, publish) {
+			attention?.([])
+			signal.addEventListener('abort', () => attention?.([]), { once: true })
 			const { apiClient } = await import('./api.ts')
 			const tasks = new Shape(`${config.syncOrigin}/v2/tasks`)
 			const sessions = new Shape(`${config.syncOrigin}/v2/sessions`)
+			const approvals = attention ? new Shape(`${config.syncOrigin}/v2/approvals`) : undefined
 			let projects: Row[] | undefined
 			const flush = () => {
-				if (!signal.aborted && projects && tasks.ready && sessions.ready) {
-					publish(normalize(projects, tasks.current(), sessions.current(), accountId))
+				if (!signal.aborted && projects && tasks.ready && sessions.ready && (!approvals || approvals.ready)) {
+					const entities = normalize(projects, tasks.current(), sessions.current(), accountId)
+					const requests = projectRequests(approvals?.current() ?? [], entities)
+					attention?.(requests)
+					publish([...entities, ...requestEntities(requests)])
 				}
 			}
 			async function followShape(shape: Shape) {
@@ -101,8 +113,11 @@ export function overviewSource(config: Config, token: () => Promise<string>, acc
 				}
 			}
 			try {
-				await Promise.all([followShape(tasks), followShape(sessions), followProjects()])
+				const followers = [followShape(tasks), followShape(sessions), followProjects()]
+				if (approvals) followers.push(followShape(approvals))
+				await Promise.all(followers)
 			} catch (error) {
+				if (!signal.aborted) attention?.([])
 				if (
 					error &&
 					typeof error === 'object' &&

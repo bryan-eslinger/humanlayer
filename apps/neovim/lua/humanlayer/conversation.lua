@@ -10,7 +10,9 @@ function M.render(id)
   local detail = store.conversations[id] or { entities = {}, stale = true }
   local session = store.entities['session:' .. id]
   local lines = { session and safe(session.name) or 'Session', detail.stale and 'Offline - showing stale data' or ('Connected' .. (session and ' - ' .. session.status or '')),
-    'c: compose | Enter: tool details', '' }
+    'c: compose | r: requests | Enter: tool details', '' }
+  for _, request in ipairs(store.attention(id)) do table.insert(lines, 'Needs you: ' .. safe(request.name)) end
+  table.insert(lines, '')
   local entities, rows = {}, {}
   for _, entity in pairs(detail.entities) do table.insert(entities, entity) end
   table.sort(entities, function(a, b) if a.order ~= b.order then return a.order < b.order end return a.id < b.id end)
@@ -103,6 +105,9 @@ function M.open(id)
     require('humanlayer.subscriptions').acquire('session:' .. buffer)
     require('humanlayer.subscriptions').acquire_session(id, 'transcript:' .. buffer)
     vim.keymap.set('n', 'c', function() require('humanlayer.composer').open(id) end, { buffer = buffer, desc = 'Compose prompt' })
+    vim.keymap.set('n', 'r', function() require('humanlayer.requests').choose(id) end, { buffer = buffer, desc = 'Inspect pending requests' })
+    vim.api.nvim_buf_create_user_command(buffer, 'HumanLayerRequests', function() require('humanlayer.requests').choose(id) end, {})
+    vim.api.nvim_create_autocmd({ 'BufWinEnter', 'BufEnter' }, { buffer = buffer, callback = function() require('humanlayer.unread').view(id) end })
     vim.keymap.set('n', '<CR>', function() M.expand(id) end, { buffer = buffer, desc = 'Toggle tool details' })
     vim.api.nvim_create_autocmd('BufWipeout', { buffer = buffer, once = true, callback = function()
       release()
@@ -113,6 +118,7 @@ function M.open(id)
   end
   M.render(id)
   require('humanlayer.views').content(buffer)
+  require('humanlayer.unread').view(id)
   return buffer
 end
 return M

@@ -3,6 +3,7 @@ local function clean(value) return value:gsub('[%c]', ' ') end
 function M.project()
   local rows, groups = {}, {}
   local function row(key, label, kind, id) table.insert(rows, { key = key, label = clean(label), kind = kind, id = id }) end
+  row('needs-you', 'Needs you', 'attention')
   for _, entry in ipairs(require('humanlayer.store').tasks()) do
     local project_id = entry.task.projectId
     if type(project_id) ~= 'string' or not require('humanlayer.store').entities['project:' .. project_id] then project_id = 'other' end
@@ -22,7 +23,7 @@ function M.project()
       for _, entry in ipairs(group.tasks) do
         local task = entry.task
         local task_key = 'task:' .. task.id
-        row(task_key, '  ' .. (M.expanded[task_key] and 'v ' or '> ') .. task.name, 'task', task.id)
+        row(task_key, '  ' .. (M.expanded[task_key] and 'v ' or '> ') .. task.name .. require('humanlayer.store').signals(entry.unread, entry.attention), 'task', task.id)
         if M.expanded[task_key] then
           for _, name in ipairs({ 'Sessions', 'Artifacts', 'Changes' }) do
             local child_key = task_key .. ':' .. name
@@ -30,7 +31,7 @@ function M.project()
             if M.expanded[child_key] then
               if name == 'Sessions' then
                 for _, session in ipairs(entry.sessions) do
-                  row('session:' .. session.id, '      ' .. session.name .. ' [' .. session.status .. ']', 'session', session.id)
+                  row('session:' .. session.id, '      ' .. session.name .. ' [' .. session.status .. ']' .. require('humanlayer.store').signals(require('humanlayer.unread').sessions[session.id], #require('humanlayer.store').attention(session.id)), 'session', session.id)
                 end
                 if #entry.sessions == 0 then row(child_key .. ':empty', '      No sessions', 'muted') end
               else row(child_key .. ':empty', '      Use the HumanLayer app to review ' .. name:lower(), 'muted') end
@@ -65,6 +66,10 @@ function M.render()
   local groups = { project = 'HumanLayerProject', task = 'HumanLayerTask', session = 'HumanLayerSession' }
   for index, row in ipairs(M.rows) do
     vim.api.nvim_buf_add_highlight(M.buffer, M.namespace, groups[row.kind] or 'HumanLayerMuted', index + 1, 0, -1)
+    for pattern, highlight in pairs({ ['%[Unread%]'] = 'HumanLayerUnread', ['%[Needs you: %d+%]'] = 'HumanLayerAttention' }) do
+      local first, last = row.label:find(pattern)
+      if first then vim.api.nvim_buf_add_highlight(M.buffer, M.namespace, highlight, index + 1, first - 1, last) end
+    end
     if selected and row.key == selected.key and M.window and vim.api.nvim_win_is_valid(M.window) then
       vim.api.nvim_win_set_cursor(M.window, { index + 2, cursor[2] })
     end
@@ -73,7 +78,8 @@ end
 function M.activate()
   local row = M.rows[vim.api.nvim_win_get_cursor(0)[1] - 2]
   if not row then return end
-  if row.kind == 'session' then require('humanlayer.views').session(row.id)
+  if row.kind == 'attention' then require('humanlayer.needs_you').open()
+  elseif row.kind == 'session' then require('humanlayer.views').session(row.id)
   elseif row.kind ~= 'muted' then M.expanded[row.key] = not M.expanded[row.key]; M.render() end
 end
 function M.select_task(id)

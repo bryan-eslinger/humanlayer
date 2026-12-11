@@ -4,6 +4,7 @@ import { join } from 'node:path'
 
 import { createHandlers } from '../../bridge/src/handlers.ts'
 import type { Entity } from '../../bridge/src/protocol.ts'
+import { requestEntities, type RequestDetail } from '../../bridge/src/services/attention.ts'
 import { serve } from '../../bridge/src/transport.ts'
 
 const state = process.env.HUMANLAYER_TEST_STATE
@@ -15,6 +16,10 @@ const record = (event: string) => appendFileSync(join(state, 'events'), `${event
 record(`start:${process.pid}`)
 let active = false
 const sessionFollowers = new Set<string>()
+const request = JSON.parse(await readFile(process.env.HUMANLAYER_TEST_REQUEST as string, 'utf8')) as RequestDetail
+const pendingRequests = () =>
+	[request, { ...request, id: 'request-lost' }].filter((item) => !existsSync(join(state, item.id)))
+let publishOverview: (() => void) | undefined
 const registry = createHandlers(
 	{
 		initialize: async () => ({
@@ -40,7 +45,10 @@ const registry = createHandlers(
 				const fixture = JSON.parse(await readFile(process.env.HUMANLAYER_TEST_FIXTURE as string, 'utf8')) as {
 					entities: Entity[]
 				}
-				if (!signal.aborted) publish(fixture.entities)
+				publishOverview = () => {
+					if (!signal.aborted) publish([...fixture.entities, ...requestEntities(pendingRequests())])
+				}
+				publishOverview()
 			},
 		},
 		sessions: {
@@ -85,6 +93,16 @@ const registry = createHandlers(
 				record(`send:${input.intent}:${input.text}`)
 				if (input.text === 'lose-response') process.exit(0)
 				return { kind: input.intent === 'send' ? 'queued' : 'continued' }
+			},
+		},
+		requests: {
+			get: (id) => pendingRequests().find((item) => item.id === id),
+			async resolve(request, response) {
+				record(`respond:${request.id}:${response.action}`)
+				writeFileSync(join(state, request.id), 'resolved')
+				if (request.id === 'request-lost') process.exit(0)
+				publishOverview?.()
+				return 'resolved'
 			},
 		},
 	},

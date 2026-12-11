@@ -1,0 +1,19 @@
+{
+	"id": "request-1",
+	"sessionId": "s1",
+	"taskId": "t1",
+	"revision": "test-revision",
+	"requestKind": "question",
+	"name": "Question from the agent",
+	"details": "Question details",
+	"questions": [
+		{
+			"question": "Which checks?",
+			"multiSelect": true,
+			"options": [
+				{ "label": "Unit", "description": "Fast checks" },
+				{ "label": "Integration", "description": "Full checks" }
+			]
+		}
+	]
+}

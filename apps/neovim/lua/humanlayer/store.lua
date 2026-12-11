@@ -14,6 +14,9 @@ end
 function M.identity(identity)
   if M.context and not vim.deep_equal(M.context, identity) then
     M.entities, M.conversations = {}, {}
+    require('humanlayer.unread').reset()
+    local requests = package.loaded['humanlayer.requests']
+    if requests then requests.outcomes = {} end
     local conversation = package.loaded['humanlayer.conversation']
     if conversation then conversation.details, conversation.expanded = {}, {} end
   end
@@ -41,9 +44,12 @@ function M.apply(event)
     M.snapshot, M.stale, M.state = true, false, 'ready'
   elseif event.kind == 'upsert' then
     local entity = event.entity
+    require('humanlayer.unread').observe(M.entities[entity.kind .. ':' .. entity.id], entity)
     M.entities[entity.kind .. ':' .. entity.id] = entity
   elseif event.kind == 'remove' then
     M.entities[event.entityId] = nil
+    local id = event.entityId:match('^session:(.*)$')
+    if id then require('humanlayer.unread').sessions[id] = nil end
   else
     M.status('offline')
     return 'gap'
@@ -87,7 +93,12 @@ function M.tasks()
         if session.kind == 'session' and session.taskId == entity.id then table.insert(sessions, session) end
       end
       table.sort(sessions, function(a, b) return a.id < b.id end)
-      table.insert(tasks, { task = entity, project = project and project.name or 'Other tasks', sessions = sessions })
+      local unread, attention = false, 0
+      for _, session in ipairs(sessions) do
+        unread = unread or require('humanlayer.unread').sessions[session.id] == true
+        attention = attention + #M.attention(session.id)
+      end
+      table.insert(tasks, { task = entity, project = project and project.name or 'Other tasks', sessions = sessions, unread = unread, attention = attention })
     end
   end
   table.sort(tasks, function(a, b)
@@ -96,5 +107,20 @@ function M.tasks()
     return a.task.id < b.task.id
   end)
   return tasks
+end
+function M.attention(id)
+  local result = {}
+  for _, entity in pairs(M.entities) do
+    if entity.kind == 'request' and entity.sessionId == id then table.insert(result, entity) end
+  end
+  local session = M.entities['session:' .. id]
+  if session and (session.status == 'Failed' or session.status == 'Stalled') then
+    table.insert(result, { id = 'failure:' .. id, sessionId = id, taskId = session.taskId, name = session.status .. ' - inspect the conversation' })
+  end
+  table.sort(result, function(a, b) return a.id < b.id end)
+  return result
+end
+function M.signals(unread, attention)
+  return (unread and ' [Unread]' or '') .. (attention > 0 and ' [Needs you: ' .. attention .. ']' or '')
 end
 return M

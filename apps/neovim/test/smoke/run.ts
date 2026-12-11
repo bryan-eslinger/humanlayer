@@ -52,6 +52,7 @@ try {
 		HUMANLAYER_TEST_NODE: node,
 		HUMANLAYER_TEST_FIXTURE: join(app, 'test/fixtures/protocol/overview.json'),
 		HUMANLAYER_TEST_CONVERSATION: join(app, 'test/fixtures/protocol/conversation.json'),
+		HUMANLAYER_TEST_REQUEST: join(app, 'test/fixtures/requests/pending.json'),
 		HUMANLAYER_TEST_TELESCOPE: telescope,
 		HUMANLAYER_TEST_PLENARY: plenary,
 	}
@@ -87,6 +88,12 @@ try {
 		assert.equal(subscriptions, 0)
 		assert(events.filter((event) => event.startsWith('start:')).length >= 3)
 		verifyConversation(events)
+		assert.equal(events.filter((event) => event === 'respond:request-1:answer').length, 1)
+		assert.equal(
+			events.filter((event) => event === 'respond:request-lost:answer').length,
+			1,
+			'Uncertain responses cannot replay across recovery or a fresh editor',
+		)
 	}
 } finally {
 	await rm(temporary, { recursive: true, force: true })

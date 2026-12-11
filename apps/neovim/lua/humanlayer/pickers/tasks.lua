@@ -6,6 +6,7 @@ function M.entries()
     for _, session in ipairs(entry.sessions) do table.insert(statuses, session.status) end
     local label = entry.task.name .. ' / ' .. entry.project
     if #statuses > 0 then label = label .. ' [' .. table.concat(statuses, ', ') .. ']' end
+    label = label .. require('humanlayer.store').signals(entry.unread, entry.attention)
     if require('humanlayer.store').stale then label = label .. ' (stale)' end
     table.insert(entries, { value = entry.task.id, display = label:gsub('[%c]', ' '), ordinal = label })
   end
