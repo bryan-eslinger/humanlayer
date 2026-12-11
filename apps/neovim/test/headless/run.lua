@@ -8,8 +8,14 @@ local function run()
   assert(package.loaded['humanlayer.bridge'] == nil, 'Plugin registration must not eagerly start the bridge')
   if vim.env.HUMANLAYER_TEST_SUITE == 'smoke' then
     dofile(assert(vim.env.HUMANLAYER_TEST_SPEC) .. '/smoke_spec.lua')
+  elseif vim.env.HUMANLAYER_TEST_SUITE == 'conversation-restore' then
+    dofile(assert(vim.env.HUMANLAYER_TEST_SPEC) .. '/conversation_restore_spec.lua')
+  elseif vim.env.HUMANLAYER_TEST_SUITE == 'draft-concurrency' then
+    dofile(assert(vim.env.HUMANLAYER_TEST_SPEC) .. '/concurrent_drafts_spec.lua')
   else
     dofile(assert(vim.env.HUMANLAYER_TEST_SPEC) .. '/overview_spec.lua')
+    dofile(assert(vim.env.HUMANLAYER_TEST_SPEC) .. '/drafts_spec.lua')
+    dofile(assert(vim.env.HUMANLAYER_TEST_SPEC) .. '/conversation_spec.lua')
   end
 end
 local ok, err = xpcall(run, debug.traceback)

@@ -1,4 +1,4 @@
-local M = { epoch = 0, attempts = 0, blocked = false, stopping = false }
+local M = { epoch = 0, attempts = 0, blocked = false, stopping = false, pending = {} }
 local retry_delays = { 250, 500, 1000, 2000, 4000 }
 local start
 local function status(state)
@@ -11,6 +11,9 @@ local function stop_child(after)
   cancel_timer()
   M.epoch = M.epoch + 1
   require('humanlayer.subscriptions').disconnected()
+  local pending = M.pending
+  M.pending = {}
+  for finish in pairs(pending) do finish({ code = -32000 }) end
   if not M.child then after(); return end
   -- Wait for the owned process to exit before starting its replacement.
   M.after_exit = after
@@ -43,12 +46,15 @@ function M.request(method, params, callback)
   if not child then callback({ code = -32000 }); return end
   local done = false
   local timer = vim.uv.new_timer()
-  local function finish(err, result)
+  local finish
+  finish = function(err, result)
     if done then return end
     done = true
     timer:stop(); timer:close()
-    if epoch == M.epoch then callback(err, result) end
+    M.pending[finish] = nil
+    if epoch == M.epoch or method == 'session.sendPrompt' then callback(err, result) end
   end
+  M.pending[finish] = true
   timer:start(20000, 0, vim.schedule_wrap(function()
     finish({ code = -32000 })
   end))
@@ -79,6 +85,7 @@ start = function()
       vim.schedule(function()
         if epoch ~= M.epoch then return end
         if method == 'overview.event' then require('humanlayer.subscriptions').event(params)
+        elseif method == 'session.event' then require('humanlayer.subscriptions').session_event(params)
         elseif method == 'bridge.disconnected' then
           M.failed({ code = params.state == 'auth-required' and -32001 or -32000 })
         end
@@ -99,11 +106,11 @@ start = function()
   })
   if not ok or not child then M.failed({ code = -32000 }); return end
   M.child = child
-  M.request('bridge.initialize', { protocolVersion = 1, pluginVersion = '0.1.0', config = {
+  M.request('bridge.initialize', { protocolVersion = 2, pluginVersion = '0.1.0', config = {
     environment = config.environment, apiOrigin = config.apiOrigin, syncOrigin = config.syncOrigin,
   } }, function(err, result)
     if err then M.failed(err); return end
-    if result.protocolVersion ~= 1 then M.failed({ code = -32002 }); return end
+    if result.protocolVersion ~= 2 then M.failed({ code = -32002 }); return end
     if result.state ~= 'ready' then M.failed({ code = -32001 }); return end
     require('humanlayer.store').identity(result.identity)
     require('humanlayer.subscriptions').connected()

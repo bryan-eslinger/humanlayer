@@ -14,6 +14,7 @@ writeFileSync(owner, String(process.pid))
 const record = (event: string) => appendFileSync(join(state, 'events'), `${event}\n`)
 record(`start:${process.pid}`)
 let active = false
+const sessionFollowers = new Set<string>()
 const registry = createHandlers(
 	{
 		initialize: async () => ({
@@ -40,6 +41,50 @@ const registry = createHandlers(
 					entities: Entity[]
 				}
 				if (!signal.aborted) publish(fixture.entities)
+			},
+		},
+		sessions: {
+			async follow(id, signal, publish) {
+				if (sessionFollowers.has(id)) throw new Error('Duplicate session follower')
+				sessionFollowers.add(id)
+				record(`session-open:${id}`)
+				signal.addEventListener(
+					'abort',
+					() => {
+						sessionFollowers.delete(id)
+						record(`session-close:${id}`)
+					},
+					{ once: true },
+				)
+				publish([
+					{
+						id: 'message',
+						event_type: 'message',
+						role: 'assistant',
+						content: 'Live conversation',
+						created_at: 1,
+					},
+					{
+						id: 'tool',
+						event_type: 'tool_call',
+						tool_name: 'Read',
+						tool_call_id: 'call',
+						tool_input_json: { path: 'test.lua' },
+						created_at: 2,
+					},
+					{
+						id: 'result',
+						event_type: 'tool_result',
+						tool_result_for_id: 'call',
+						tool_result_content: 'captured output',
+						created_at: 3,
+					},
+				])
+			},
+			async send(input) {
+				record(`send:${input.intent}:${input.text}`)
+				if (input.text === 'lose-response') process.exit(0)
+				return { kind: input.intent === 'send' ? 'queued' : 'continued' }
 			},
 		},
 	},

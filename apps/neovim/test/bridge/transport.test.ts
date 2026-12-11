@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import { setTimeout } from 'node:timers/promises'
 
 import { createHandlers } from '../../bridge/src/handlers.ts'
-import { ProtocolError } from '../../bridge/src/protocol.ts'
+import { PROTOCOL_VERSION, ProtocolError } from '../../bridge/src/protocol.ts'
 import { Decoder, frame, serve } from '../../bridge/src/transport.ts'
 
 test('fragmented frames, coalesced frames, and UTF-8 byte lengths', () => {
@@ -72,12 +72,18 @@ test('handshake rejects mismatched version and disables operations without authe
 		},
 		() => {},
 	)
-	await assert.rejects(() => registry.handlers['bridge.initialize']({ protocolVersion: 2, pluginVersion: '0.1.0' }), {
-		code: -32002,
-	})
+	await assert.rejects(
+		() => registry.handlers['bridge.initialize']({ protocolVersion: PROTOCOL_VERSION + 1, pluginVersion: '0.1.0' }),
+		{
+			code: -32002,
+		},
+	)
 	assert.equal(authCalls, 0)
 	assert.throws(() => registry.handlers['overview.subscribe'](), { code: -32001 })
-	const result = await registry.handlers['bridge.initialize']({ protocolVersion: 1, pluginVersion: '0.1.0' })
+	const result = await registry.handlers['bridge.initialize']({
+		protocolVersion: PROTOCOL_VERSION,
+		pluginVersion: '0.1.0',
+	})
 	assert.equal(result.state, 'auth-required')
 	assert.throws(() => registry.handlers['overview.subscribe'](), { code: -32001 })
 	registry.close()

@@ -1,4 +1,4 @@
-local M = { entities = {}, stale = true, state = 'offline', listeners = {} }
+local M = { entities = {}, conversations = {}, stale = true, state = 'offline', listeners = {} }
 function M.changed()
   for callback in pairs(M.listeners) do callback() end
 end
@@ -8,10 +8,15 @@ function M.watch(callback)
 end
 function M.status(state)
   M.state, M.stale = state, true
+  for _, conversation in pairs(M.conversations) do conversation.stale = true end
   M.changed()
 end
 function M.identity(identity)
-  if M.context and not vim.deep_equal(M.context, identity) then M.entities = {} end
+  if M.context and not vim.deep_equal(M.context, identity) then
+    M.entities, M.conversations = {}, {}
+    local conversation = package.loaded['humanlayer.conversation']
+    if conversation then conversation.details, conversation.expanded = {}, {} end
+  end
   M.context = identity
   M.changed()
 end
@@ -44,6 +49,31 @@ function M.apply(event)
     return 'gap'
   end
   M.seq = event.seq
+  M.changed()
+  return 'applied'
+end
+function M.begin_session(id, subscription)
+  local previous = M.conversations[id]
+  M.conversations[id] = { entities = previous and previous.entities or {}, subscription = subscription, seq = 0, snapshot = false, stale = true }
+end
+function M.session_event(event)
+  local detail = M.conversations[event.sessionId]
+  local active = detail and detail.subscription
+  if not active or event.subscriptionId ~= active.subscriptionId or event.generation ~= active.generation then return 'ignored' end
+  if event.seq <= detail.seq then return 'ignored' end
+  if event.seq ~= detail.seq + 1 or (not detail.snapshot and event.kind ~= 'snapshot') then
+    detail.stale = true
+    M.changed()
+    return 'gap'
+  end
+  if event.kind == 'snapshot' then
+    detail.entities = {}
+    for _, entity in ipairs(event.entities) do detail.entities[entity.id] = entity end
+    detail.snapshot, detail.stale = true, false
+  elseif event.kind == 'upsert' then detail.entities[event.entity.id] = event.entity
+  elseif event.kind == 'remove' then detail.entities[event.entityId] = nil
+  else return 'gap' end
+  detail.seq = event.seq
   M.changed()
   return 'applied'
 end

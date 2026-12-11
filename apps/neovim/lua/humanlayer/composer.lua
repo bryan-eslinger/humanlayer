@@ -1,0 +1,122 @@
+local M = { buffers = {}, entries = {}, unsaved = {} }
+local drafts = require('humanlayer.drafts')
+local function contents(buffer) return table.concat(vim.api.nvim_buf_get_lines(buffer, 0, -1, false), '\n') end
+function M.persist(buffer)
+  local entry = M.entries[buffer]
+  if not entry or not vim.api.nvim_buf_is_valid(buffer) then return end
+  entry.draft.text = contents(buffer)
+  if entry.draft.outcome == 'pending' and not entry.pending then entry.draft.outcome = 'unknown' end
+  return drafts.save(entry.draft)
+end
+function M.send(buffer, mode)
+  local entry = M.entries[buffer]
+  if not entry or entry.pending or entry.confirming then return end
+  local store = require('humanlayer.store')
+  if store.state ~= 'ready' or not vim.deep_equal(entry.draft.context, store.context) then
+    vim.notify('Could not send the prompt. Reconnect the draft\'s account before sending.', vim.log.levels.WARN); return
+  end
+  local submitted = contents(buffer)
+  local submitted_tick = vim.api.nvim_buf_get_changedtick(buffer)
+  if not submitted:find('%S') then return end
+  local function dispatch()
+    if not vim.api.nvim_buf_is_valid(buffer) or store.state ~= 'ready' or not vim.deep_equal(entry.draft.context, store.context) then
+      vim.notify('Could not send the prompt. Reconnect the draft\'s account before sending.', vim.log.levels.WARN); return
+    end
+    local previous_submitted, previous_outcome = entry.draft.submitted, entry.draft.outcome
+    entry.draft.text, entry.draft.submitted, entry.draft.outcome = submitted, submitted, 'pending'
+    if not drafts.save(entry.draft) then
+      entry.draft.submitted, entry.draft.outcome = previous_submitted, previous_outcome
+      return
+    end
+    entry.pending = true
+    vim.b[buffer].humanlayer_send_outcome = 'pending'
+    require('humanlayer.bridge').request('session.sendPrompt', { sessionId = entry.id, text = submitted, mode = mode }, function(err, result)
+      entry.pending = false
+      local outcome = err and 'unknown' or (result and result.outcome or 'unknown')
+      local current = vim.api.nvim_buf_is_valid(buffer) and contents(buffer) or entry.draft.text
+      entry.draft.outcome, entry.draft.text = outcome, current
+      if outcome == 'queued' or outcome == 'continued' then
+        entry.draft.submitted = nil
+        if current == submitted and vim.api.nvim_buf_is_valid(buffer) and vim.api.nvim_buf_get_changedtick(buffer) == submitted_tick then
+          entry.draft.text = ''
+          if vim.api.nvim_buf_is_valid(buffer) then vim.api.nvim_buf_set_lines(buffer, 0, -1, false, { '' }) end
+        end
+      end
+      drafts.save(entry.draft)
+      if vim.api.nvim_buf_is_valid(buffer) then vim.b[buffer].humanlayer_send_outcome = outcome end
+      if outcome == 'unknown' then
+        vim.notify('Could not confirm the prompt was sent. Your text is saved; check the conversation and queued messages before sending again.', vim.log.levels.WARN)
+      elseif outcome == 'rejected' then
+        vim.notify('Could not send the prompt. Your draft is saved; check session access before retrying.', vim.log.levels.WARN)
+      else vim.notify(outcome == 'queued' and 'Prompt queued' or 'Prompt sent') end
+    end)
+  end
+  if entry.draft.submitted then
+    entry.confirming = true
+    vim.ui.select({ 'Cancel', 'Send again' }, { prompt = 'Check the conversation and queued messages first. Sending again can duplicate your prompt.' }, function(choice)
+      entry.confirming = false
+      if choice == 'Send again' and not entry.pending and vim.api.nvim_buf_is_valid(buffer) then dispatch() end
+    end)
+  else dispatch() end
+end
+local function create(id, context, record)
+  local key = require('humanlayer.state_paths').scope(context) .. ':' .. id
+  local buffer = vim.api.nvim_create_buf(true, false)
+  local draft = drafts.new(context, id, record)
+  if draft.outcome == 'pending' then draft.outcome = 'unknown' end
+  vim.api.nvim_buf_set_name(buffer, 'humanlayer://composer/' .. id .. '/' .. draft.draftId)
+  vim.bo[buffer].buftype, vim.bo[buffer].bufhidden = 'acwrite', 'hide'
+  vim.bo[buffer].swapfile, vim.bo[buffer].undofile = false, false
+  vim.bo[buffer].filetype = 'markdown'
+  vim.api.nvim_buf_set_lines(buffer, 0, -1, false, vim.split(draft.text, '\n', { plain = true }))
+  M.entries[buffer] = { id = id, draft = draft }
+  M.buffers[key] = buffer
+  vim.b[buffer].humanlayer_send_outcome = draft.outcome
+  require('humanlayer.subscriptions').acquire_session(id, 'composer:' .. buffer)
+  require('humanlayer.subscriptions').acquire('composer:' .. buffer)
+  vim.api.nvim_buf_attach(buffer, false, { on_lines = function()
+    -- Disk persistence is independent of backend streaming and does not change editor text.
+    vim.schedule(function() if vim.api.nvim_buf_is_valid(buffer) then M.persist(buffer) end end)
+  end })
+  vim.api.nvim_create_autocmd({ 'BufLeave', 'TextChanged', 'TextChangedI' }, { buffer = buffer, callback = function() M.persist(buffer) end })
+  vim.api.nvim_create_autocmd('BufWriteCmd', { buffer = buffer, callback = function()
+    if M.persist(buffer) then vim.bo[buffer].modified = false end
+  end })
+  vim.api.nvim_create_autocmd('BufWipeout', { buffer = buffer, once = true, callback = function()
+    if not M.persist(buffer) then M.unsaved[key] = M.entries[buffer].draft end
+    require('humanlayer.subscriptions').release_session(id, 'composer:' .. buffer)
+    require('humanlayer.subscriptions').release('composer:' .. buffer)
+    M.buffers[key] = nil
+    M.entries[buffer] = nil
+  end })
+  vim.keymap.set('n', '<C-s>', function() M.send(buffer, 'normal') end, { buffer = buffer, desc = 'Send prompt' })
+  vim.keymap.set('n', '<localleader>i', function() M.send(buffer, 'interrupt') end, { buffer = buffer, desc = 'Interrupt and send' })
+  vim.api.nvim_buf_create_user_command(buffer, 'HumanLayerSend', function() M.send(buffer, 'normal') end, {})
+  vim.api.nvim_buf_create_user_command(buffer, 'HumanLayerInterruptAndSend', function() M.send(buffer, 'interrupt') end, {})
+  vim.api.nvim_buf_create_user_command(buffer, 'HumanLayerTranscript', function() require('humanlayer.conversation').open(id) end, {})
+  vim.cmd('botright split')
+  vim.api.nvim_win_set_buf(0, buffer)
+  if draft.submitted then vim.notify('This draft has an unconfirmed send. Check the conversation and queued messages before sending again.', vim.log.levels.WARN) end
+  return buffer
+end
+function M.open(id)
+  local context = require('humanlayer.store').context
+  if not context then vim.notify('Connect your account before composing a prompt', vim.log.levels.WARN); return end
+  local key = require('humanlayer.state_paths').scope(context) .. ':' .. id
+  local buffer = M.buffers[key]
+  if buffer and vim.api.nvim_buf_is_valid(buffer) then require('humanlayer.views').content(buffer); return buffer end
+  if M.unsaved[key] then
+    local draft = M.unsaved[key]
+    M.unsaved[key] = nil
+    return create(id, context, { id = draft.parent, draftId = draft.draftId, text = draft.text, outcome = draft.outcome, submitted = draft.submitted })
+  end
+  local records = drafts.list(context, id)
+  if #records <= 1 then return create(id, context, records[1]) end
+  vim.ui.select(records, { prompt = 'Choose a saved draft; other versions are preserved', format_item = function(record)
+    return record.id:sub(1, 8) .. ' - ' .. record.text:gsub('\n', ' '):sub(1, 70)
+  end }, function(record) if record then create(id, context, record) end end)
+end
+vim.api.nvim_create_autocmd('VimLeavePre', { callback = function()
+  for buffer in pairs(M.entries) do M.persist(buffer) end
+end })
+return M

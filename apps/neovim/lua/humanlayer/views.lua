@@ -5,6 +5,7 @@ function M.buffer(name)
   vim.bo[buffer].buftype = 'nofile'
   vim.bo[buffer].bufhidden = 'hide'
   vim.bo[buffer].swapfile = false
+  vim.bo[buffer].undofile = false
   vim.bo[buffer].filetype = 'humanlayer'
   vim.bo[buffer].modifiable = false
   return buffer
@@ -25,28 +26,6 @@ function M.content(buffer)
   vim.api.nvim_set_current_win(target)
 end
 function M.session(id)
-  local buffer = M.sessions[id]
-  if not buffer or not vim.api.nvim_buf_is_valid(buffer) then
-    buffer = M.buffer('humanlayer://session/' .. id)
-    M.sessions[id] = buffer
-    local release = require('humanlayer.store').watch(function() M.render_session(id, buffer) end)
-    require('humanlayer.subscriptions').acquire('session:' .. buffer)
-    vim.api.nvim_create_autocmd('BufWipeout', { buffer = buffer, once = true, callback = function()
-      release()
-      require('humanlayer.subscriptions').release('session:' .. buffer)
-      M.sessions[id] = nil
-    end })
-  end
-  M.render_session(id, buffer)
-  M.content(buffer)
-end
-function M.render_session(id, buffer)
-  local store = require('humanlayer.store')
-  local entity = store.entities['session:' .. id]
-  local lines = { 'Session', store.stale and 'Offline - showing stale data' or 'Connected', '' }
-  if entity then
-    vim.list_extend(lines, { entity.name:gsub('[%c]', ' '), entity.status, 'Host: ' .. entity.hostId, 'Session: ' .. entity.id })
-  else table.insert(lines, 'This session is no longer in your task list') end
-  M.write(buffer, lines)
+  return require('humanlayer.conversation').open(id)
 end
 return M

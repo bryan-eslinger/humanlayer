@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { spawnSync, type SpawnSyncReturns } from 'node:child_process'
 import { cp, mkdir, mkdtemp, readFile, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+
+import { concurrentDrafts, verifyConversation } from './conversation.test.ts'
 
 const suite = process.argv[2]
 assert(['headless', 'smoke'].includes(suite), 'Choose headless or smoke')
@@ -37,34 +39,38 @@ try {
 	}
 	const state = join(temporary, 'state')
 	await mkdir(state)
-	const result = spawnSync(
-		nvim,
-		['--headless', '-u', 'NONE', '-i', 'NONE', '-l', join(app, 'test/headless/run.lua')],
-		{
+	const environment = {
+		...process.env,
+		XDG_CONFIG_HOME: join(temporary, 'config'),
+		XDG_DATA_HOME: join(temporary, 'data'),
+		XDG_STATE_HOME: state,
+		XDG_CACHE_HOME: join(temporary, 'cache'),
+		HUMANLAYER_RIPTIDE_HOME: join(temporary, 'credentials'),
+		HUMANLAYER_TEST_RUNTIME: runtime,
+		HUMANLAYER_TEST_STATE: state,
+		HUMANLAYER_TEST_SPEC: join(app, 'test/headless'),
+		HUMANLAYER_TEST_NODE: node,
+		HUMANLAYER_TEST_FIXTURE: join(app, 'test/fixtures/protocol/overview.json'),
+		HUMANLAYER_TEST_CONVERSATION: join(app, 'test/fixtures/protocol/conversation.json'),
+		HUMANLAYER_TEST_TELESCOPE: telescope,
+		HUMANLAYER_TEST_PLENARY: plenary,
+	}
+	const args = ['--headless', '-u', 'NONE', '-i', 'NONE', '-l', join(app, 'test/headless/run.lua')]
+	for (const pass of suite === 'smoke' ? ['smoke', 'conversation-restore'] : ['headless']) {
+		const result: SpawnSyncReturns<string> = spawnSync(nvim, args, {
 			cwd: temporary,
 			timeout: 30_000,
 			encoding: 'utf8',
 			env: {
-				...process.env,
-				XDG_CONFIG_HOME: join(temporary, 'config'),
-				XDG_DATA_HOME: join(temporary, 'data'),
-				XDG_STATE_HOME: state,
-				XDG_CACHE_HOME: join(temporary, 'cache'),
-				HUMANLAYER_RIPTIDE_HOME: join(temporary, 'credentials'),
-				HUMANLAYER_TEST_SUITE: suite,
-				HUMANLAYER_TEST_RUNTIME: runtime,
-				HUMANLAYER_TEST_STATE: state,
-				HUMANLAYER_TEST_SPEC: join(app, 'test/headless'),
-				HUMANLAYER_TEST_NODE: node,
-				HUMANLAYER_TEST_FIXTURE: join(app, 'test/fixtures/protocol/overview.json'),
-				HUMANLAYER_TEST_TELESCOPE: telescope,
-				HUMANLAYER_TEST_PLENARY: plenary,
+				...environment,
+				HUMANLAYER_TEST_SUITE: pass,
 			},
-		},
-	)
-	process.stdout.write(result.stdout ?? '')
-	process.stderr.write(result.stderr ?? '')
-	assert.equal(result.status, 0, result.error?.message ?? 'Headless Neovim failed')
+		})
+		process.stdout.write(result.stdout ?? '')
+		process.stderr.write(result.stderr ?? '')
+		assert.equal(result.status, 0, result.error?.message ?? 'Headless Neovim failed')
+	}
+	if (suite === 'headless') await concurrentDrafts(nvim, args, environment, temporary)
 	if (suite === 'smoke') {
 		const events = (await readFile(join(state, 'events'), 'utf8')).trim().split('\n')
 		let children = 0
@@ -80,6 +86,7 @@ try {
 		assert.equal(children, 0)
 		assert.equal(subscriptions, 0)
 		assert(events.filter((event) => event.startsWith('start:')).length >= 3)
+		verifyConversation(events)
 	}
 } finally {
 	await rm(temporary, { recursive: true, force: true })
