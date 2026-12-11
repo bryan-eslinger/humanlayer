@@ -1,0 +1,15 @@
+local M = {}
+local source = debug.getinfo(1, 'S').source:sub(2)
+M.values = {
+  node = 'node',
+  bridge = vim.fn.fnamemodify(source, ':h:h:h:h') .. '/dist/bridge.js',
+  width = 38,
+  mappings = {},
+  environment = vim.env.HUMANLAYER_NVIM_ENVIRONMENT,
+  apiOrigin = vim.env.HUMANLAYER_NVIM_API_ORIGIN,
+  syncOrigin = vim.env.HUMANLAYER_NVIM_SYNC_ORIGIN,
+}
+function M.setup(options)
+  M.values = vim.tbl_deep_extend('force', M.values, options or {})
+end
+return M

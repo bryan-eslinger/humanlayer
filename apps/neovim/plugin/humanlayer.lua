@@ -1,0 +1,9 @@
+if vim.g.loaded_humanlayer then return end
+vim.g.loaded_humanlayer = true
+vim.api.nvim_create_user_command('HumanLayer', function(opts)
+  require('humanlayer.commands').run(opts.args == '' and 'open' or opts.args)
+end, {
+  nargs = '?',
+  complete = function() return { 'open', 'toggle', 'tasks', 'hosts', 'restart' } end,
+  desc = 'Browse HumanLayer tasks',
+})

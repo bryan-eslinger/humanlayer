@@ -1,0 +1,19 @@
+local function run()
+  assert(vim.fn.has('nvim-0.10') == 1, 'Neovim 0.10+ is required')
+  vim.opt.runtimepath:prepend(assert(vim.env.HUMANLAYER_TEST_RUNTIME))
+  vim.opt.runtimepath:append(assert(vim.env.HUMANLAYER_TEST_TELESCOPE))
+  vim.opt.runtimepath:append(assert(vim.env.HUMANLAYER_TEST_PLENARY))
+  assert(pcall(require, 'telescope.pickers'), 'Telescope and plenary.nvim must be installed')
+  vim.cmd('runtime plugin/humanlayer.lua')
+  assert(package.loaded['humanlayer.bridge'] == nil, 'Plugin registration must not eagerly start the bridge')
+  if vim.env.HUMANLAYER_TEST_SUITE == 'smoke' then
+    dofile(assert(vim.env.HUMANLAYER_TEST_SPEC) .. '/smoke_spec.lua')
+  else
+    dofile(assert(vim.env.HUMANLAYER_TEST_SPEC) .. '/overview_spec.lua')
+  end
+end
+local ok, err = xpcall(run, debug.traceback)
+if not ok then
+  vim.api.nvim_err_writeln(err)
+  vim.cmd('cquit 1')
+else vim.cmd('qa!') end
