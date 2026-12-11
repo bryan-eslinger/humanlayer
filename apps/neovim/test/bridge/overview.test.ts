@@ -21,11 +21,11 @@ test('normalization keeps all eligible tasks, multiple sessions, fallback projec
 		project_id: i % 2 ? 'p' : null,
 	}))
 	const result = normalize(
-		[{ id: 'p', name: 'Project' }],
+		[{ id: 'p', name: 'Project', archived: false }],
 		[...tasks, { id: 'archive', archived: true }],
 		[
-			{ id: 's1', task_id: 't1', status: 'ready_for_input', host_id: 'h1' },
-			{ id: 's2', task_id: 't1', status: 'running', host_id: 'h2' },
+			{ id: 's1', task_id: 't1', status: 'ready_for_input', host_id: 'h1', archived: false },
+			{ id: 's2', task_id: 't1', status: 'running', host_id: 'h2', archived: false },
 			{ id: 's3', task_id: 'archive' },
 		],
 		'user',
@@ -40,7 +40,13 @@ test('normalization keeps all eligible tasks, multiple sessions, fallback projec
 test('user scope excludes teammate tasks and private drafts but includes participated tasks', () => {
 	const tasks = [
 		{ id: 'mine', name: 'Mine', archived: false, resource_owner_user_id: 'user' },
-		{ id: 'participated', name: 'Participated', archived: false, resource_owner_user_id: 'teammate' },
+		{
+			id: 'participated',
+			name: 'Participated',
+			archived: false,
+			is_draft: false,
+			resource_owner_user_id: 'teammate',
+		},
 		{ id: 'theirs', name: 'Theirs', archived: false, resource_owner_user_id: 'teammate' },
 		{ id: 'private', name: 'Private', archived: false, is_draft: true, resource_owner_user_id: 'teammate' },
 	]
@@ -54,6 +60,159 @@ test('user scope excludes teammate tasks and private drafts but includes partici
 		normalize([], tasks, sessions, 'user').map((entity) => entity.id),
 		['mine', 'participated'],
 	)
+})
+
+test('native and string archive/draft flags preserve ownership and participation scope', () => {
+	for (const archived of [false, 'false', true, 'true']) {
+		for (const is_draft of [false, 'false', true, 'true']) {
+			for (const owned of [false, true]) {
+				for (const participated of [false, true]) {
+					const result = normalize(
+						[{ id: 'p', name: 'Project', archived }],
+						[
+							{
+								id: 't',
+								name: 'Task',
+								project_id: 'p',
+								archived,
+								is_draft,
+								resource_owner_user_id: owned ? 'user' : 'other',
+							},
+						],
+						[
+							{
+								id: 's',
+								task_id: 't',
+								host_id: 'h',
+								archived,
+								created_by: participated ? 'user' : 'other',
+							},
+						],
+						'user',
+					)
+					const active = archived === false || archived === 'false'
+					const nonDraft = is_draft === false || is_draft === 'false'
+					const visible = active && (owned || (nonDraft && participated))
+					assert.deepEqual(
+						result.map((entity) => entity.id),
+						[...(active ? ['p'] : []), ...(visible ? ['t', 's'] : [])],
+						JSON.stringify({ archived, is_draft, owned, participated }),
+					)
+				}
+			}
+		}
+	}
+})
+
+test('session archive flags are independent of task archive flags and participation', () => {
+	for (const archived of [false, 'false', true, 'true']) {
+		const result = normalize(
+			[],
+			[{ id: 't', name: 'Task', archived: 'false', is_draft: 'false', resource_owner_user_id: 'other' }],
+			[{ id: 's', task_id: 't', host_id: 'h', archived, created_by: 'user' }],
+			'user',
+		)
+		assert.deepEqual(
+			result.map((entity) => entity.id),
+			archived === false || archived === 'false' ? ['t', 's'] : ['t'],
+		)
+	}
+})
+
+test('unknown archive values and non-owner draft values never grant visibility', () => {
+	for (const value of [
+		undefined,
+		null,
+		'',
+		'FALSE',
+		'TRUE',
+		' false ',
+		'0',
+		'1',
+		'f',
+		't',
+		0,
+		1,
+		[],
+		{},
+		'invalid',
+	]) {
+		const task = { id: 't', name: 'Task', archived: false, is_draft: false, resource_owner_user_id: 'user' }
+		const session = { id: 's', task_id: 't', host_id: 'h', archived: false, created_by: 'user' }
+		assert.deepEqual(
+			normalize(
+				[{ id: 'p', name: 'Project', archived: value }],
+				[{ ...task, archived: value }],
+				[session],
+				'user',
+			),
+			[],
+		)
+		assert.deepEqual(
+			normalize([], [task], [{ ...session, archived: value }], 'user').map((entity) => entity.id),
+			['t'],
+		)
+		assert.deepEqual(
+			normalize([], [{ ...task, resource_owner_user_id: 'other', is_draft: value }], [session], 'user'),
+			[],
+		)
+		assert.deepEqual(
+			normalize([], [{ ...task, is_draft: value }], [session], 'user').map((entity) => entity.id),
+			['t', 's'],
+		)
+	}
+})
+
+test('string flags from shape snapshots and partial updates are normalized before overview events', async () => {
+	const original = globalThis.fetch
+	const batches = [
+		[
+			{
+				key: 't',
+				value: { id: 't', name: 'Task', archived: 'false', is_draft: 'false', resource_owner_user_id: 'other' },
+				headers: { operation: 'insert' },
+			},
+			{ headers: { control: 'up-to-date' } },
+		],
+		[{ key: 't', value: { is_draft: 'true' }, headers: { operation: 'update' } }],
+		[{ key: 't', value: { is_draft: false }, headers: { operation: 'update' } }],
+		[{ key: 't', value: { archived: 'true' }, headers: { operation: 'update' } }],
+		[{ key: 't', value: { archived: false }, headers: { operation: 'update' } }],
+	]
+	globalThis.fetch = (async (_url, _options) => new Response(JSON.stringify(batches.shift()))) as typeof fetch
+	const events: OverviewEvent[] = []
+	const shape = new Shape('https://sync.example/v2/tasks')
+	const sessions = [{ id: 's', task_id: 't', host_id: 'h', archived: 'false', created_by: 'user' }]
+	const service = createOverview(
+		{
+			async follow(signal, publish) {
+				while (batches.length) {
+					await shape.poll('test-token', signal)
+					publish(normalize([], shape.current(), sessions, 'user'))
+				}
+			},
+		},
+		(event) => events.push(event),
+		(error) => {
+			throw error
+		},
+	)
+	try {
+		service.subscribe()
+		await setImmediate()
+		assert.deepEqual(
+			events.map((event) => event.kind),
+			['snapshot', 'remove', 'remove', 'upsert', 'upsert', 'remove', 'remove', 'upsert', 'upsert'],
+		)
+		assert.deepEqual(events[0].kind === 'snapshot' && events[0].entities.map((entity) => entity.id), ['t', 's'])
+		assert.deepEqual(
+			events.map((event) => event.seq),
+			[1, 2, 3, 4, 5, 6, 7, 8, 9],
+		)
+	} finally {
+		service.close()
+		globalThis.fetch = original
+	}
 })
 
 test('one owned follower; ordered snapshot/upserts/removals; stale publishers ignored after restart', async () => {

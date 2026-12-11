@@ -7,6 +7,14 @@ import type { Config } from './config.ts'
 import { Shape } from './shapes.ts'
 
 type Row = Record<string, unknown>
+
+// Plain-fetch shapes preserve string booleans; unknown values must not grant visibility.
+function boolean(value: unknown): boolean | undefined {
+	if (value === true || value === 'true') return true
+	if (value === false || value === 'false') return false
+	return undefined
+}
+
 const labels = {
 	draft: 'Draft',
 	ready_for_launch: 'Queued',
@@ -29,16 +37,16 @@ export function normalize(projects: Row[], tasks: Row[], sessions: Row[], accoun
 	const eligible = tasks.filter((row) => {
 		const owned = row.resource_owner_user_id === accountId
 		return (
-			row.archived === false &&
+			boolean(row.archived) === false &&
 			typeof row.id === 'string' &&
-			(!row.is_draft || owned) &&
+			(boolean(row.is_draft) === false || owned) &&
 			(owned || participated.has(row.id))
 		)
 	})
 	const taskIds = new Set(eligible.map((row) => row.id))
 	return [
 		...projects
-			.filter((row) => !row.archived)
+			.filter((row) => boolean(row.archived) === false)
 			.map((row): Entity => ({ kind: 'project', id: text(row.id), name: text(row.name) })),
 		...eligible.map(
 			(row): Entity => ({
@@ -49,7 +57,7 @@ export function normalize(projects: Row[], tasks: Row[], sessions: Row[], accoun
 			}),
 		),
 		...sessions
-			.filter((row) => !row.archived && taskIds.has(row.task_id))
+			.filter((row) => boolean(row.archived) === false && taskIds.has(row.task_id))
 			.map(
 				(row): Entity => ({
 					kind: 'session',
