@@ -1,6 +1,6 @@
 import type { Host } from './services/hosts.ts'
 
-export const PROTOCOL_VERSION = 4
+export const PROTOCOL_VERSION = 5
 export const VERSION = '0.1.0'
 
 export interface Identity {

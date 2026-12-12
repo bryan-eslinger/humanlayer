@@ -1,12 +1,16 @@
 import { approvalSource } from './adapters/approvals.ts'
 import { createAuth, cliAuthDeps } from './adapters/auth.ts'
 import { configFrom } from './adapters/config.ts'
+import { diffSource } from './adapters/diff-streams.ts'
 import { hostSource } from './adapters/hosts.ts'
 import { overviewSource } from './adapters/overview.ts'
 import { sessionSource } from './adapters/sessions.ts'
+import { snapshotStore, type Snapshots } from './adapters/snapshots.ts'
 import { taskSource } from './adapters/tasks.ts'
 import { createHandlers } from './handlers.ts'
+import { object, text } from './protocol.ts'
 import type { RequestDetail } from './services/attention.ts'
+import type { DiffSource } from './services/diffs.ts'
 import type { OverviewSource } from './services/overview.ts'
 import type { RequestSource } from './services/requests.ts'
 import type { SessionSource } from './services/sessions.ts'
@@ -17,6 +21,8 @@ let source: OverviewSource | undefined
 let sessions: SessionSource | undefined
 let requests: RequestSource | undefined
 let tasks: TaskSource
+let diffs: DiffSource
+let snapshots: Snapshots
 let attention: RequestDetail[] = []
 const registry = createHandlers(
 	{
@@ -24,6 +30,9 @@ const registry = createHandlers(
 			const config = configFrom(input)
 			const auth = createAuth(config, await cliAuthDeps())
 			const identity = await auth.initialize()
+			const local = object(input)
+			snapshots = await snapshotStore(text(local.stateRoot), identity, text(local.instanceId))
+			diffs = diffSource(config, auth.token, identity.organizationId)
 			attention = []
 			source = overviewSource(
 				config,
@@ -75,6 +84,8 @@ const registry = createHandlers(
 			archive: (input) => tasks.archive(input),
 			interrupt: (input) => tasks.interrupt(input),
 		},
+		diffs: { follow: (...args) => diffs.follow(...args) },
+		snapshots: () => snapshots,
 	},
 	(method, params) => server.notify(method, params),
 )

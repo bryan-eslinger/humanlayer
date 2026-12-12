@@ -55,12 +55,13 @@ try {
 		HUMANLAYER_TEST_CONVERSATION: join(app, 'test/fixtures/protocol/conversation.json'),
 		HUMANLAYER_TEST_REQUEST: join(app, 'test/fixtures/requests/pending.json'),
 		HUMANLAYER_TEST_HOST: join(app, 'test/fixtures/protocol/host.json'),
+		HUMANLAYER_TEST_DIFF: join(app, 'test/fixtures/diffs/captured.json'),
 		HUMANLAYER_TEST_TELESCOPE: telescope,
 		HUMANLAYER_TEST_PLENARY: plenary,
 	}
 	const args = ['--headless', '-u', 'NONE', '-i', 'NONE', '-l', join(app, 'test/headless/run.lua')]
 	for (const pass of suite === 'smoke'
-		? ['smoke', 'conversation-restore', 'launch', 'launch-restore']
+		? ['smoke', 'conversation-restore', 'launch', 'launch-restore', 'diff']
 		: ['headless']) {
 		const result: SpawnSyncReturns<string> = spawnSync(nvim, args, {
 			cwd: temporary,
@@ -93,6 +94,8 @@ try {
 		assert(events.filter((event) => event.startsWith('start:')).length >= 3)
 		verifyConversation(events)
 		verifyLaunch(events)
+		assert.equal(events.filter((event) => event === 'diff-open:bodies').length, 2)
+		assert.equal(events.filter((event) => event === 'diff-close:bodies').length, 2)
 		assert.equal(events.filter((event) => event === 'respond:request-1:answer').length, 1)
 		assert.equal(
 			events.filter((event) => event === 'respond:request-lost:answer').length,

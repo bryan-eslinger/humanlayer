@@ -2,6 +2,8 @@ import { appendFileSync, existsSync, readFileSync, unlinkSync, writeFileSync } f
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
+import type { FileRow, BodyRow } from '../../bridge/src/adapters/diff-streams.ts'
+import { snapshotStore, type Snapshots } from '../../bridge/src/adapters/snapshots.ts'
 import { createHandlers } from '../../bridge/src/handlers.ts'
 import type { Entity } from '../../bridge/src/protocol.ts'
 import { requestEntities, type RequestDetail } from '../../bridge/src/services/attention.ts'
@@ -33,6 +35,19 @@ function acceptLaunch(taskId: string, sessionId: string, name: string, projectId
 	publishOverview?.()
 }
 const tasks = taskFixture()
+const diffFixture = JSON.parse(await readFile(process.env.HUMANLAYER_TEST_DIFF as string, 'utf8')) as {
+	file: FileRow
+	baseline: BodyRow
+	version: BodyRow
+}
+const identity = {
+	accountId: 'test-user',
+	organizationId: 'test-org',
+	environment: 'local',
+	apiOrigin: 'http://localhost:8700',
+	syncOrigin: 'http://localhost:8888',
+}
+let snapshots: Snapshots
 tasks.create = async (input) => {
 	acceptLaunch(input.taskId, input.firstSession.id as string, input.name, input.projectId)
 	return {
@@ -55,13 +70,20 @@ tasks.session = async (id) => {
 }
 const registry = createHandlers(
 	{
-		initialize: async () => ({
-			accountId: 'test-user',
-			organizationId: 'test-org',
-			environment: 'local',
-			apiOrigin: 'http://localhost:8700',
-			syncOrigin: 'http://localhost:8888',
-		}),
+		initialize: async (input) => {
+			snapshots = await snapshotStore(state, identity, (input as { instanceId: string }).instanceId)
+			return identity
+		},
+		snapshots: () => snapshots,
+		diffs: {
+			async follow(_taskId, bodies, signal, publish) {
+				record(`diff-open:${bodies ? 'bodies' : 'files'}`)
+				signal.addEventListener('abort', () => record(`diff-close:${bodies ? 'bodies' : 'files'}`), {
+					once: true,
+				})
+				publish('versions', bodies ? [diffFixture.baseline, diffFixture.version] : [diffFixture.file])
+			},
+		},
 		tasks,
 		source: {
 			async follow(signal, publish) {

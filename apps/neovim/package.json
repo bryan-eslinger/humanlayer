@@ -12,7 +12,9 @@
 		"test": "bun run build && bun run test:bridge && bun run test:headless && bun run test:smoke"
 	},
 	"dependencies": {
+		"@durable-streams/client": "0.2.7",
 		"@humanlayer/riptide-api-contract": "workspace:*",
+		"@humanlayer/streams": "workspace:*",
 		"@orpc/client": "catalog:",
 		"@orpc/openapi-client": "catalog:",
 		"uuidv7": "1.2.1"

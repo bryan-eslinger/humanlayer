@@ -4,6 +4,15 @@ function M.invalidate(taskId)
   local store = require('humanlayer.store')
   store.diff_unavailable = store.diff_unavailable or {}
   store.diff_unavailable[taskId] = 'Archived or archive outcome unconfirmed - backend diff streams may have been deleted. Any retained snapshot is historical, not a current remote diff.'
+  local diff = package.loaded['humanlayer.diff']
+  if diff then diff.invalidate(taskId) end
+  local subscriptions = require('humanlayer.subscriptions')
+  if subscriptions.diffs[taskId] then
+    if subscriptions.ready then require('humanlayer.bridge').request('diff.close', { taskId = taskId }, function() end) end
+    subscriptions.diffs[taskId] = nil
+    subscriptions.release('diff:' .. taskId)
+  end
+  store.diffs[taskId] = nil
   store.changed()
 end
 function M.run(method, params)

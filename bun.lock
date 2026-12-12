@@ -169,7 +169,9 @@
       "name": "@humanlayer/neovim",
       "version": "0.1.0",
       "dependencies": {
+        "@durable-streams/client": "0.2.7",
         "@humanlayer/riptide-api-contract": "workspace:*",
+        "@humanlayer/streams": "workspace:*",
         "@orpc/client": "catalog:",
         "@orpc/openapi-client": "catalog:",
         "uuidv7": "1.2.1",

@@ -2,7 +2,7 @@ local M = { expanded = {}, rows = {}, namespace = vim.api.nvim_create_namespace(
 local function clean(value) return value:gsub('[%c]', ' ') end
 function M.project()
   local rows, groups = {}, {}
-  local function row(key, label, kind, id) table.insert(rows, { key = key, label = clean(label), kind = kind, id = id }) end
+  local function row(key, label, kind, id, file) table.insert(rows, { key = key, label = clean(label), kind = kind, id = id, file = file }) end
   row('needs-you', 'Needs you', 'attention')
   for _, entry in ipairs(require('humanlayer.store').tasks()) do
     local project_id = entry.task.projectId
@@ -27,13 +27,30 @@ function M.project()
         if M.expanded[task_key] then
           for _, name in ipairs({ 'Sessions', 'Artifacts', 'Changes' }) do
             local child_key = task_key .. ':' .. name
-            row(child_key, '    ' .. (M.expanded[child_key] and 'v ' or '> ') .. name, 'group')
+            row(child_key, '    ' .. (M.expanded[child_key] and 'v ' or '> ') .. name, name == 'Changes' and 'changes' or 'group', task.id)
             if M.expanded[child_key] then
               if name == 'Sessions' then
                 for _, session in ipairs(entry.sessions) do
                   row('session:' .. session.id, '      ' .. session.name .. ' [' .. session.status .. ']' .. require('humanlayer.store').signals(require('humanlayer.unread').sessions[session.id], #require('humanlayer.store').attention(session.id)), 'session', session.id)
                 end
                 if #entry.sessions == 0 then row(child_key .. ':empty', '      No sessions', 'muted') end
+              elseif name == 'Changes' then
+                local store = require('humanlayer.store')
+                local unavailable = (store.diff_unavailable or {})[task.id]
+                local detail = store.diffs[task.id]
+                if unavailable then row(child_key .. ':empty', '      ' .. unavailable, 'muted')
+                elseif not detail then row(child_key .. ':empty', '      Loading captured changes', 'muted')
+                else
+                  local files = vim.deepcopy(detail.files)
+                  table.sort(files, function(a, b) return a.repoId .. ':' .. a.path < b.repoId .. ':' .. b.path end)
+                  for _, file in ipairs(files) do
+                    row(child_key .. ':' .. file.id, '      ' .. (file.repoDisplayName or file.repoId) .. ': ' .. (file.prevPath and file.prevPath .. ' -> ' or '') .. file.path .. (file.binary and ' [Binary]' or '') .. (detail.stale and ' [Stale]' or ''), 'diff', task.id, file)
+                  end
+                  if #files == 0 or detail.availability ~= 'versions' then
+                    local messages = { none = 'No captured changes', ['update-required'] = 'Update the host daemon for complete file bodies', error = 'Could not load changes. Run :HumanLayer restart to reconnect.' }
+                    row(child_key .. ':empty', '      ' .. (messages[detail.availability] or 'Waiting for captured changes'), 'muted')
+                  end
+                end
               else
                 local unavailable = name == 'Changes' and (require('humanlayer.store').diff_unavailable or {})[task.id]
                 row(child_key .. ':empty', '      ' .. (unavailable or ('Use the HumanLayer app to review ' .. name:lower())), 'muted')
@@ -83,6 +100,12 @@ function M.activate()
   if not row then return end
   if row.kind == 'attention' then require('humanlayer.needs_you').open()
   elseif row.kind == 'session' then require('humanlayer.views').session(row.id)
+  elseif row.kind == 'diff' then require('humanlayer.diff').open(row.id, row.file)
+  elseif row.kind == 'changes' then
+    M.expanded[row.key] = not M.expanded[row.key]
+    if M.expanded[row.key] and not (require('humanlayer.store').diff_unavailable or {})[row.id] then require('humanlayer.subscriptions').acquire_diff(row.id)
+    else require('humanlayer.subscriptions').release_diff(row.id) end
+    M.render()
   elseif row.kind ~= 'muted' then M.expanded[row.key] = not M.expanded[row.key]; M.render() end
 end
 function M.select_task(id)
@@ -105,6 +128,7 @@ function M.open()
     vim.api.nvim_create_autocmd('BufWipeout', { buffer = M.buffer, once = true, callback = function()
       release()
       require('humanlayer.subscriptions').release('tree')
+      for id, entry in pairs(require('humanlayer.subscriptions').diffs) do if entry.tree then require('humanlayer.subscriptions').release_diff(id) end end
       M.buffer = nil
     end })
     vim.keymap.set('n', '<CR>', M.activate, { buffer = M.buffer, desc = 'Open task or session' })

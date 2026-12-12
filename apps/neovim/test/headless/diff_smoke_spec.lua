@@ -1,0 +1,23 @@
+require('humanlayer.config').setup({ node = vim.env.HUMANLAYER_TEST_NODE, bridge = vim.env.HUMANLAYER_TEST_RUNTIME .. '/dist/test-bridge.js' })
+local store, bridge = require('humanlayer.store'), require('humanlayer.bridge')
+local subscriptions, diff = require('humanlayer.subscriptions'), require('humanlayer.diff')
+require('humanlayer.tree').open()
+assert(vim.wait(5000, function() return not store.stale end))
+subscriptions.acquire_diff('task')
+assert(vim.wait(5000, function() return store.diffs.task and #store.diffs.task.files == 1 end))
+local view = diff.open('task', store.diffs.task.files[1])
+assert(vim.wait(5000, function() return view.buffers and diff.loaded(view) ~= nil end), 'Real Node must provide usable native comparison paths')
+local handle = diff.loaded(view).handle
+assert(vim.api.nvim_buf_get_lines(view.buffers[1], 0, -1, false)[1] == 'local old = true')
+assert(vim.api.nvim_buf_get_lines(view.buffers[2], 0, -1, false)[1] == 'local new = true')
+local paths = vim.deepcopy(view.paths)
+bridge.restart()
+assert(vim.wait(5000, function() return not store.stale and store.diffs.task and store.diffs.task.seq > 0 end))
+assert(vim.wait(5000, function() return view.latest and view.latest.handle == handle and not view.pending end))
+assert(vim.deep_equal(paths, view.paths) and diff.loaded(view).handle == handle, 'Restart preserves the exact loaded capture')
+for _, path in ipairs(paths) do assert(vim.fn.filereadable(path) == 1) end
+subscriptions.release_diff('task')
+for _, buf in ipairs(view.buffers) do vim.api.nvim_buf_delete(buf, { force = true }) end
+assert(vim.wait(2000, function() return subscriptions.diffs.task == nil end), 'Final buffer wipe releases the file-body and metadata followers')
+bridge.shutdown()
+assert(vim.wait(3000, function() return bridge.child == nil end))

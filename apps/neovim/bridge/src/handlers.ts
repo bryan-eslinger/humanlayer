@@ -1,4 +1,6 @@
+import type { Snapshots } from './adapters/snapshots.ts'
 import { PROTOCOL_VERSION, VERSION, ProtocolError, object, type Identity, type OverviewEvent } from './protocol.ts'
+import { createDiffs, type DiffSource } from './services/diffs.ts'
 import { createOverview, type OverviewSource } from './services/overview.ts'
 import { createRequests, type RequestSource } from './services/requests.ts'
 import { createSessions, type SessionSource } from './services/sessions.ts'
@@ -10,11 +12,22 @@ export interface Backend {
 	sessions?: SessionSource
 	requests?: RequestSource
 	tasks?: TaskSource
+	diffs?: DiffSource
+	snapshots?: () => Snapshots
 }
 
 export function createHandlers(backend: Backend, notify: (method: string, params: unknown) => void) {
 	let ready = false
 	let accountId = ''
+	const diffs =
+		backend.diffs &&
+		backend.snapshots &&
+		createDiffs(backend.diffs, backend.snapshots, (event) => notify('diff.event', event))
+	const requireDiffs = () => {
+		requireReady()
+		if (!diffs) throw new ProtocolError(-32603, 'Could not open captured changes. Rebuild the bridge.')
+		return diffs
+	}
 	const tasks = backend.tasks && createTasks(backend.tasks, () => accountId)
 	const requireTasks = () => {
 		requireReady()
@@ -30,6 +43,7 @@ export function createHandlers(backend: Backend, notify: (method: string, params
 			(error) => {
 				ready = false
 				tasks?.clear()
+				diffs?.closeAll()
 				overview.close()
 				sessions?.closeAll()
 				notify('bridge.disconnected', {
@@ -43,6 +57,7 @@ export function createHandlers(backend: Backend, notify: (method: string, params
 		(error) => {
 			ready = false
 			tasks?.clear()
+			diffs?.closeAll()
 			overview.close()
 			sessions?.closeAll()
 			notify('bridge.disconnected', {
@@ -74,6 +89,7 @@ export function createHandlers(backend: Backend, notify: (method: string, params
 				overview.close()
 				sessions?.closeAll()
 				tasks?.clear()
+				diffs?.closeAll()
 				ready = false
 				try {
 					const identity = await backend.initialize(params.config)
@@ -96,6 +112,11 @@ export function createHandlers(backend: Backend, notify: (method: string, params
 				return null
 			},
 			'session.open': (input: unknown) => requireSessions().open(input),
+			'diff.subscribe': (input: unknown) => requireDiffs().subscribe(input),
+			'diff.open': (input: unknown) => requireDiffs().open(input),
+			'diff.display': (input: unknown) => requireDiffs().display(input),
+			'diff.closeView': (input: unknown) => requireDiffs().closeView(input),
+			'diff.close': (input: unknown) => requireDiffs().close(input),
 			'session.close': (input: unknown) => requireSessions().close(input),
 			'session.toolDetail': (input: unknown) => requireSessions().detail(input),
 			'session.sendPrompt': (input: unknown) => requireSessions().sendPrompt(input),
@@ -120,6 +141,7 @@ export function createHandlers(backend: Backend, notify: (method: string, params
 			'bridge.shutdown': () => {
 				ready = false
 				tasks?.clear()
+				diffs?.closeAll()
 				overview.close()
 				sessions?.closeAll()
 				return null
@@ -128,6 +150,7 @@ export function createHandlers(backend: Backend, notify: (method: string, params
 		close: () => {
 			ready = false
 			tasks?.clear()
+			diffs?.closeAll()
 			overview.close()
 			sessions?.closeAll()
 		},

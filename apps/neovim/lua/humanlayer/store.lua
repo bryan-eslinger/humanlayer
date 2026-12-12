@@ -1,4 +1,4 @@
-local M = { entities = {}, conversations = {}, stale = true, state = 'offline', listeners = {} }
+local M = { entities = {}, conversations = {}, diffs = {}, stale = true, state = 'offline', listeners = {} }
 function M.changed()
   for callback in pairs(M.listeners) do callback() end
 end
@@ -14,6 +14,10 @@ end
 function M.identity(identity)
   if M.context and not vim.deep_equal(M.context, identity) then
     M.entities, M.conversations = {}, {}
+    local diff = package.loaded['humanlayer.diff']
+    if diff then diff.reset() end
+    require('humanlayer.subscriptions').diffs = {}
+    M.diffs = {}
     require('humanlayer.unread').reset()
     local requests = package.loaded['humanlayer.requests']
     if requests then requests.outcomes = {} end
@@ -42,8 +46,16 @@ function M.apply(event)
     return 'gap'
   end
   if event.kind == 'snapshot' then
+    local previous_tasks = {}
+    for _, entity in pairs(M.entities) do if entity.kind == 'task' then previous_tasks[entity.id] = true end end
     M.entities = {}
-    for _, entity in ipairs(event.entities) do M.entities[entity.kind .. ':' .. entity.id] = entity end
+    for _, entity in ipairs(event.entities) do
+      M.entities[entity.kind .. ':' .. entity.id] = entity
+      if entity.kind == 'task' then previous_tasks[entity.id] = nil end
+    end
+    for id in pairs(previous_tasks) do
+      if require('humanlayer.subscriptions').diffs[id] then require('humanlayer.task_actions').invalidate(id) end
+    end
     M.snapshot, M.stale, M.state = true, false, 'ready'
   elseif event.kind == 'upsert' then
     local entity = event.entity
@@ -51,6 +63,8 @@ function M.apply(event)
     M.entities[entity.kind .. ':' .. entity.id] = entity
   elseif event.kind == 'remove' then
     M.entities[event.entityId] = nil
+    local task_id = event.entityId:match('^task:(.*)$')
+    if task_id and require('humanlayer.subscriptions').diffs[task_id] then require('humanlayer.task_actions').invalidate(task_id) end
     local id = event.entityId:match('^session:(.*)$')
     if id then require('humanlayer.unread').sessions[id] = nil end
   else
