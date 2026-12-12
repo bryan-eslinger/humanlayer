@@ -10,6 +10,10 @@ local function run()
     dofile(assert(vim.env.HUMANLAYER_TEST_SPEC) .. '/smoke_spec.lua')
   elseif vim.env.HUMANLAYER_TEST_SUITE == 'conversation-restore' then
     dofile(assert(vim.env.HUMANLAYER_TEST_SPEC) .. '/conversation_restore_spec.lua')
+  elseif vim.env.HUMANLAYER_TEST_SUITE == 'launch' then
+    dofile(assert(vim.env.HUMANLAYER_TEST_SPEC) .. '/launch_smoke_spec.lua')
+  elseif vim.env.HUMANLAYER_TEST_SUITE == 'launch-restore' then
+    dofile(assert(vim.env.HUMANLAYER_TEST_SPEC) .. '/launch_restore_spec.lua')
   elseif vim.env.HUMANLAYER_TEST_SUITE == 'draft-concurrency' then
     dofile(assert(vim.env.HUMANLAYER_TEST_SPEC) .. '/concurrent_drafts_spec.lua')
   else
@@ -17,6 +21,7 @@ local function run()
     dofile(assert(vim.env.HUMANLAYER_TEST_SPEC) .. '/drafts_spec.lua')
     dofile(assert(vim.env.HUMANLAYER_TEST_SPEC) .. '/conversation_spec.lua')
     dofile(assert(vim.env.HUMANLAYER_TEST_SPEC) .. '/attention_spec.lua')
+    dofile(assert(vim.env.HUMANLAYER_TEST_SPEC) .. '/management_spec.lua')
   end
 end
 local ok, err = xpcall(run, debug.traceback)

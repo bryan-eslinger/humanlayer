@@ -8,7 +8,7 @@ function M.setup(options)
     end
   end
 end
-for _, action in ipairs({ 'open', 'toggle', 'tasks', 'needs_you', 'hosts', 'restart' }) do
+for _, action in ipairs({ 'open', 'toggle', 'tasks', 'needs_you', 'hosts', 'create', 'archived', 'restart' }) do
   M[action] = function() require('humanlayer.commands').run(action) end
 end
 return M

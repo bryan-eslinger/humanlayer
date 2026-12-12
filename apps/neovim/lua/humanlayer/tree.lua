@@ -34,7 +34,10 @@ function M.project()
                   row('session:' .. session.id, '      ' .. session.name .. ' [' .. session.status .. ']' .. require('humanlayer.store').signals(require('humanlayer.unread').sessions[session.id], #require('humanlayer.store').attention(session.id)), 'session', session.id)
                 end
                 if #entry.sessions == 0 then row(child_key .. ':empty', '      No sessions', 'muted') end
-              else row(child_key .. ':empty', '      Use the HumanLayer app to review ' .. name:lower(), 'muted') end
+              else
+                local unavailable = name == 'Changes' and (require('humanlayer.store').diff_unavailable or {})[task.id]
+                row(child_key .. ':empty', '      ' .. (unavailable or ('Use the HumanLayer app to review ' .. name:lower())), 'muted')
+              end
             end
           end
         end
@@ -105,6 +108,15 @@ function M.open()
       M.buffer = nil
     end })
     vim.keymap.set('n', '<CR>', M.activate, { buffer = M.buffer, desc = 'Open task or session' })
+    require('humanlayer.task_actions').bind(M.buffer, function()
+      local row = M.rows[vim.api.nvim_win_get_cursor(0)[1] - 2]
+      if not row then return end
+      if row.kind == 'session' then
+        local session = require('humanlayer.store').entities['session:' .. row.id]
+        return session and session.taskId, row.id
+      end
+      if row.kind == 'task' then return row.id end
+    end)
   end
   if not M.window or not vim.api.nvim_win_is_valid(M.window) then
     vim.cmd('topleft vsplit')

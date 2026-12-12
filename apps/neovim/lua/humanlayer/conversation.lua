@@ -107,6 +107,10 @@ function M.open(id)
     vim.keymap.set('n', 'c', function() require('humanlayer.composer').open(id) end, { buffer = buffer, desc = 'Compose prompt' })
     vim.keymap.set('n', 'r', function() require('humanlayer.requests').choose(id) end, { buffer = buffer, desc = 'Inspect pending requests' })
     vim.api.nvim_buf_create_user_command(buffer, 'HumanLayerRequests', function() require('humanlayer.requests').choose(id) end, {})
+    require('humanlayer.task_actions').bind(buffer, function()
+      local session = require('humanlayer.store').entities['session:' .. id]
+      return session and session.taskId, id
+    end)
     vim.api.nvim_create_autocmd({ 'BufWinEnter', 'BufEnter' }, { buffer = buffer, callback = function() require('humanlayer.unread').view(id) end })
     vim.keymap.set('n', '<CR>', function() M.expand(id) end, { buffer = buffer, desc = 'Toggle tool details' })
     vim.api.nvim_create_autocmd('BufWipeout', { buffer = buffer, once = true, callback = function()

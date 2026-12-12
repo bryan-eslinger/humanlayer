@@ -1,4 +1,6 @@
-export const PROTOCOL_VERSION = 3
+import type { Host } from './services/hosts.ts'
+
+export const PROTOCOL_VERSION = 4
 export const VERSION = '0.1.0'
 
 export interface Identity {
@@ -10,9 +12,19 @@ export interface Identity {
 }
 
 export type Entity =
+	| Host
 	| { kind: 'project'; id: string; name: string }
 	| { kind: 'task'; id: string; name: string; projectId: string | null }
-	| { kind: 'session'; id: string; taskId: string; name: string; status: string; hostId: string }
+	| {
+			kind: 'session'
+			id: string
+			taskId: string
+			name: string
+			status: string
+			hostId: string
+			activity?: string
+			lastActivityAt?: number
+	  }
 	| {
 			kind: 'request'
 			id: string

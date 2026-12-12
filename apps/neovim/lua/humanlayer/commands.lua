@@ -6,9 +6,11 @@ function M.run(action)
     tasks = function() require('humanlayer.pickers.tasks').open() end,
     needs_you = function() require('humanlayer.needs_you').open() end,
     restart = function() require('humanlayer.bridge').restart() end,
-    hosts = function() vim.notify('Use the HumanLayer app to inspect hosts', vim.log.levels.INFO) end,
+    hosts = function() require('humanlayer.pickers.hosts').open() end,
+    create = function() require('humanlayer.launcher').start() end,
+    archived = function() require('humanlayer.task_actions').archived() end,
   }
   if actions[action] then actions[action]()
-  else vim.notify('Choose open, toggle, tasks, needs_you, hosts, or restart', vim.log.levels.ERROR) end
+  else vim.notify('Choose open, toggle, tasks, needs_you, hosts, create, archived, or restart', vim.log.levels.ERROR) end
 end
 return M

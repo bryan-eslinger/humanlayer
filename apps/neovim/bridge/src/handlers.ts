@@ -2,16 +2,25 @@ import { PROTOCOL_VERSION, VERSION, ProtocolError, object, type Identity, type O
 import { createOverview, type OverviewSource } from './services/overview.ts'
 import { createRequests, type RequestSource } from './services/requests.ts'
 import { createSessions, type SessionSource } from './services/sessions.ts'
+import { createTasks, type TaskSource } from './services/tasks.ts'
 
 export interface Backend {
 	initialize(input: unknown): Promise<Identity>
 	source: OverviewSource
 	sessions?: SessionSource
 	requests?: RequestSource
+	tasks?: TaskSource
 }
 
 export function createHandlers(backend: Backend, notify: (method: string, params: unknown) => void) {
 	let ready = false
+	let accountId = ''
+	const tasks = backend.tasks && createTasks(backend.tasks, () => accountId)
+	const requireTasks = () => {
+		requireReady()
+		if (!tasks) throw new ProtocolError(-32603, 'Could not manage tasks. Rebuild the bridge.')
+		return tasks
+	}
 	const requests = backend.requests && createRequests(backend.requests)
 	const sessions =
 		backend.sessions &&
@@ -20,6 +29,7 @@ export function createHandlers(backend: Backend, notify: (method: string, params
 			(event) => notify('session.event', event),
 			(error) => {
 				ready = false
+				tasks?.clear()
 				overview.close()
 				sessions?.closeAll()
 				notify('bridge.disconnected', {
@@ -32,6 +42,7 @@ export function createHandlers(backend: Backend, notify: (method: string, params
 		(event: OverviewEvent) => notify('overview.event', event),
 		(error) => {
 			ready = false
+			tasks?.clear()
 			overview.close()
 			sessions?.closeAll()
 			notify('bridge.disconnected', {
@@ -62,9 +73,11 @@ export function createHandlers(backend: Backend, notify: (method: string, params
 					throw new ProtocolError(-32602, 'Could not read the plugin version')
 				overview.close()
 				sessions?.closeAll()
+				tasks?.clear()
 				ready = false
 				try {
 					const identity = await backend.initialize(params.config)
+					accountId = identity.accountId
 					ready = true
 					return { state: 'ready', protocolVersion: PROTOCOL_VERSION, bridgeVersion: VERSION, identity }
 				} catch (error) {
@@ -86,6 +99,14 @@ export function createHandlers(backend: Backend, notify: (method: string, params
 			'session.close': (input: unknown) => requireSessions().close(input),
 			'session.toolDetail': (input: unknown) => requireSessions().detail(input),
 			'session.sendPrompt': (input: unknown) => requireSessions().sendPrompt(input),
+			'tasks.launchOptions': (input: unknown) => requireTasks().options(input),
+			'tasks.prepare': (input: unknown) => requireTasks().prepare(input),
+			'tasks.create': (input: unknown) => requireTasks().create(input),
+			'tasks.reconcile': (input: unknown) => requireTasks().reconcile(input),
+			'tasks.archived': () => requireTasks().archived(),
+			'tasks.rename': (input: unknown) => requireTasks().rename(input),
+			'tasks.archive': (input: unknown) => requireTasks().archive(input),
+			'session.interrupt': (input: unknown) => requireTasks().interrupt(input),
 			'request.inspect': (input: unknown) => {
 				requireReady()
 				if (!requests) throw new ProtocolError(-32603, 'Could not load requests. Rebuild the bridge.')
@@ -98,6 +119,7 @@ export function createHandlers(backend: Backend, notify: (method: string, params
 			},
 			'bridge.shutdown': () => {
 				ready = false
+				tasks?.clear()
 				overview.close()
 				sessions?.closeAll()
 				return null
@@ -105,6 +127,7 @@ export function createHandlers(backend: Backend, notify: (method: string, params
 		},
 		close: () => {
 			ready = false
+			tasks?.clear()
 			overview.close()
 			sessions?.closeAll()
 		},

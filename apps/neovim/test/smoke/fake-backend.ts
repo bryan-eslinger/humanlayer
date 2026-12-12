@@ -1,11 +1,13 @@
-import { appendFileSync, existsSync, unlinkSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import { createHandlers } from '../../bridge/src/handlers.ts'
 import type { Entity } from '../../bridge/src/protocol.ts'
 import { requestEntities, type RequestDetail } from '../../bridge/src/services/attention.ts'
+import { projectHost } from '../../bridge/src/services/hosts.ts'
 import { serve } from '../../bridge/src/transport.ts'
+import { taskFixture } from '../bridge/task-fixture.ts'
 
 const state = process.env.HUMANLAYER_TEST_STATE
 if (!state) throw new Error('Test state directory is required')
@@ -20,6 +22,37 @@ const request = JSON.parse(await readFile(process.env.HUMANLAYER_TEST_REQUEST as
 const pendingRequests = () =>
 	[request, { ...request, id: 'request-lost' }].filter((item) => !existsSync(join(state, item.id)))
 let publishOverview: (() => void) | undefined
+const createdPath = join(state, 'created-tasks.json')
+const created: { taskId: string; sessionId: string; name: string; projectId: string | null; archived: boolean }[] =
+	existsSync(createdPath) ? JSON.parse(readFileSync(createdPath, 'utf8')) : []
+function acceptLaunch(taskId: string, sessionId: string, name: string, projectId: string | null) {
+	record(`create:${taskId}:${sessionId}`)
+	created.push({ taskId, sessionId, name, projectId, archived: false })
+	writeFileSync(createdPath, JSON.stringify(created))
+	if (name === 'Lose launch response') process.exit(0)
+	publishOverview?.()
+}
+const tasks = taskFixture()
+tasks.create = async (input) => {
+	acceptLaunch(input.taskId, input.firstSession.id as string, input.name, input.projectId)
+	return {
+		taskId: input.taskId,
+		sessionId: input.firstSession.id as string,
+		result: input.name === 'Existing launch' ? 'already-exists' : 'created',
+	}
+}
+tasks.launchDraft = async (input) => {
+	acceptLaunch(input.draftId, input.firstSession.id, input.name, null)
+	return { taskId: input.draftId, firstSessionId: input.firstSession.id, outcome: 'created' }
+}
+tasks.task = async (id) => {
+	const found = created.find((item) => item.taskId === id)
+	return found && { id, name: found.name, owner: 'test-user', archived: found.archived }
+}
+tasks.session = async (id) => {
+	const found = created.find((item) => item.sessionId === id)
+	return found && { id, taskId: found.taskId, creator: 'test-user', status: 'running', archived: false }
+}
 const registry = createHandlers(
 	{
 		initialize: async () => ({
@@ -29,6 +62,7 @@ const registry = createHandlers(
 			apiOrigin: 'http://localhost:8700',
 			syncOrigin: 'http://localhost:8888',
 		}),
+		tasks,
 		source: {
 			async follow(signal, publish) {
 				if (active) throw new Error('Two overview followers are running')
@@ -46,7 +80,25 @@ const registry = createHandlers(
 					entities: Entity[]
 				}
 				publishOverview = () => {
-					if (!signal.aborted) publish([...fixture.entities, ...requestEntities(pendingRequests())])
+					if (!signal.aborted)
+						publish([
+							...fixture.entities,
+							...requestEntities(pendingRequests()),
+							projectHost({ host_id: 'host-selected', host_name: 'Chosen host', status: 'online' }),
+							...created
+								.filter((item) => !item.archived)
+								.flatMap((item): Entity[] => [
+									{ kind: 'task', id: item.taskId, name: item.name, projectId: item.projectId },
+									{
+										kind: 'session',
+										id: item.sessionId,
+										taskId: item.taskId,
+										name: item.name,
+										status: 'Running',
+										hostId: 'host-selected',
+									},
+								]),
+						])
 				}
 				publishOverview()
 			},

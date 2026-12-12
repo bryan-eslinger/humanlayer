@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { concurrentDrafts, verifyConversation } from './conversation.test.ts'
+import { verifyLaunch } from './launch.test.ts'
 
 const suite = process.argv[2]
 assert(['headless', 'smoke'].includes(suite), 'Choose headless or smoke')
@@ -53,11 +54,14 @@ try {
 		HUMANLAYER_TEST_FIXTURE: join(app, 'test/fixtures/protocol/overview.json'),
 		HUMANLAYER_TEST_CONVERSATION: join(app, 'test/fixtures/protocol/conversation.json'),
 		HUMANLAYER_TEST_REQUEST: join(app, 'test/fixtures/requests/pending.json'),
+		HUMANLAYER_TEST_HOST: join(app, 'test/fixtures/protocol/host.json'),
 		HUMANLAYER_TEST_TELESCOPE: telescope,
 		HUMANLAYER_TEST_PLENARY: plenary,
 	}
 	const args = ['--headless', '-u', 'NONE', '-i', 'NONE', '-l', join(app, 'test/headless/run.lua')]
-	for (const pass of suite === 'smoke' ? ['smoke', 'conversation-restore'] : ['headless']) {
+	for (const pass of suite === 'smoke'
+		? ['smoke', 'conversation-restore', 'launch', 'launch-restore']
+		: ['headless']) {
 		const result: SpawnSyncReturns<string> = spawnSync(nvim, args, {
 			cwd: temporary,
 			timeout: 30_000,
@@ -88,6 +92,7 @@ try {
 		assert.equal(subscriptions, 0)
 		assert(events.filter((event) => event.startsWith('start:')).length >= 3)
 		verifyConversation(events)
+		verifyLaunch(events)
 		assert.equal(events.filter((event) => event === 'respond:request-1:answer').length, 1)
 		assert.equal(
 			events.filter((event) => event === 'respond:request-lost:answer').length,

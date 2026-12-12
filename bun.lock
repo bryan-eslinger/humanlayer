@@ -172,6 +172,7 @@
         "@humanlayer/riptide-api-contract": "workspace:*",
         "@orpc/client": "catalog:",
         "@orpc/openapi-client": "catalog:",
+        "uuidv7": "1.2.1",
       },
       "devDependencies": {
         "@types/bun": "catalog:",

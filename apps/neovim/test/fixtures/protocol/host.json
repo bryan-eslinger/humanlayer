@@ -1,0 +1,15 @@
+{
+	"kind": "host",
+	"id": "chosen",
+	"name": "Chosen host",
+	"online": true,
+	"capturedAt": 1000,
+	"cpuPct": 0,
+	"memUsedBytes": 1024,
+	"memTotalBytes": 2048,
+	"diskFreeBytes": null,
+	"diskTotalBytes": null,
+	"activeSessionIds": ["s1", "unavailable"],
+	"sessionCount": 105,
+	"partial": true
+}

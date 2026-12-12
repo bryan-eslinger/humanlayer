@@ -5,6 +5,7 @@ import { ProtocolError, text } from '../protocol.ts'
 import { projectRequests, requestEntities, type RequestDetail } from '../services/attention.ts'
 import type { OverviewSource } from '../services/overview.ts'
 import type { Config } from './config.ts'
+import type { hostSource } from './hosts.ts'
 import { Shape } from './shapes.ts'
 
 type Row = Record<string, unknown>
@@ -59,16 +60,20 @@ export function normalize(projects: Row[], tasks: Row[], sessions: Row[], accoun
 		),
 		...sessions
 			.filter((row) => boolean(row.archived) === false && taskIds.has(row.task_id))
-			.map(
-				(row): Entity => ({
+			.map((row): Entity => {
+				const entity: Extract<Entity, { kind: 'session' }> = {
 					kind: 'session',
 					id: text(row.id),
 					taskId: text(row.task_id),
 					name: typeof row.title === 'string' ? row.title : 'Untitled session',
 					status: Object.entries(labels).find(([key]) => key === row.status)?.[1] ?? 'Unknown status',
 					hostId: text(row.host_id),
-				}),
-			),
+				}
+				if (typeof row.summary === 'string' && row.summary.trim()) entity.activity = row.summary
+				if (row.last_activity_at != null && Number.isFinite(Number(row.last_activity_at)))
+					entity.lastActivityAt = Number(row.last_activity_at)
+				return entity
+			}),
 	]
 }
 
@@ -77,6 +82,7 @@ export function overviewSource(
 	token: () => Promise<string>,
 	accountId: string,
 	attention?: (requests: RequestDetail[]) => void,
+	hosts?: ReturnType<typeof hostSource>,
 ): OverviewSource {
 	return {
 		async follow(signal, publish) {
@@ -87,12 +93,13 @@ export function overviewSource(
 			const sessions = new Shape(`${config.syncOrigin}/v2/sessions`)
 			const approvals = attention ? new Shape(`${config.syncOrigin}/v2/approvals`) : undefined
 			let projects: Row[] | undefined
+			let hostEntities: Entity[] = []
 			const flush = () => {
 				if (!signal.aborted && projects && tasks.ready && sessions.ready && (!approvals || approvals.ready)) {
 					const entities = normalize(projects, tasks.current(), sessions.current(), accountId)
 					const requests = projectRequests(approvals?.current() ?? [], entities)
 					attention?.(requests)
-					publish([...entities, ...requestEntities(requests)])
+					publish([...entities, ...requestEntities(requests), ...hostEntities])
 				}
 			}
 			async function followShape(shape: Shape) {
@@ -115,6 +122,13 @@ export function overviewSource(
 			try {
 				const followers = [followShape(tasks), followShape(sessions), followProjects()]
 				if (approvals) followers.push(followShape(approvals))
+				if (hosts)
+					followers.push(
+						hosts.follow(signal, (next) => {
+							hostEntities = next
+							flush()
+						}),
+					)
 				await Promise.all(followers)
 			} catch (error) {
 				if (!signal.aborted) attention?.([])

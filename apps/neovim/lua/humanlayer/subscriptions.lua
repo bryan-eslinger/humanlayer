@@ -35,6 +35,8 @@ function M.connected()
 end
 function M.disconnected()
   M.epoch = M.epoch + 1
+  local launcher = package.loaded['humanlayer.launcher']
+  if launcher then launcher.disconnected() end
   M.ready, M.pending = false, false
   require('humanlayer.store').subscription = nil
   for id, entry in pairs(M.sessions) do

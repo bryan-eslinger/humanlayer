@@ -52,7 +52,7 @@ function M.request(method, params, callback)
     done = true
     timer:stop(); timer:close()
     M.pending[finish] = nil
-    if epoch == M.epoch or method == 'session.sendPrompt' or method == 'request.respond' then callback(err, result) end
+    if epoch == M.epoch or method == 'session.sendPrompt' or method == 'request.respond' or method == 'tasks.create' or method == 'tasks.rename' or method == 'tasks.archive' or method == 'session.interrupt' then callback(err, result) end
   end
   M.pending[finish] = true
   timer:start(20000, 0, vim.schedule_wrap(function()
@@ -106,11 +106,11 @@ start = function()
   })
   if not ok or not child then M.failed({ code = -32000 }); return end
   M.child = child
-  M.request('bridge.initialize', { protocolVersion = 3, pluginVersion = '0.1.0', config = {
+  M.request('bridge.initialize', { protocolVersion = 4, pluginVersion = '0.1.0', config = {
     environment = config.environment, apiOrigin = config.apiOrigin, syncOrigin = config.syncOrigin,
   } }, function(err, result)
     if err then M.failed(err); return end
-    if result.protocolVersion ~= 3 then M.failed({ code = -32002 }); return end
+    if result.protocolVersion ~= 4 then M.failed({ code = -32002 }); return end
     if result.state ~= 'ready' then M.failed({ code = -32001 }); return end
     require('humanlayer.store').identity(result.identity)
     require('humanlayer.subscriptions').connected()
