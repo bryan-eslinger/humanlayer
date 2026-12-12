@@ -6,6 +6,7 @@ import { configFrom } from './adapters/config.ts'
 import { reviewSource } from './adapters/diff-comments.ts'
 import { diffSource } from './adapters/diff-streams.ts'
 import { hostSource } from './adapters/hosts.ts'
+import { orchestratorSource } from './adapters/orchestrator.ts'
 import { overviewSource } from './adapters/overview.ts'
 import { sessionSource } from './adapters/sessions.ts'
 import { snapshotStore, type Snapshots } from './adapters/snapshots.ts'
@@ -15,6 +16,7 @@ import { object, text } from './protocol.ts'
 import type { ArtifactSource, ArtifactCommentSource } from './services/artifacts.ts'
 import type { RequestDetail } from './services/attention.ts'
 import type { DiffSource } from './services/diffs.ts'
+import type { OrchestratorSource } from './services/orchestrator.ts'
 import type { OverviewSource } from './services/overview.ts'
 import type { RequestSource } from './services/requests.ts'
 import type { ReviewSource } from './services/reviews.ts'
@@ -31,6 +33,7 @@ let snapshots: Snapshots
 let reviews: ReviewSource
 let artifacts: ArtifactSource
 let artifactComments: ArtifactCommentSource
+let orchestrator: OrchestratorSource
 let attention: RequestDetail[] = []
 const registry = createHandlers(
 	{
@@ -56,6 +59,7 @@ const registry = createHandlers(
 			reviews = reviewSource(config, auth.token, identity.accountId)
 			artifacts = artifactSource(config, auth.token)
 			artifactComments = artifactCommentSource(config, auth.token)
+			orchestrator = orchestratorSource(config, auth.token, identity.accountId)
 			requests = approvalSource(config, auth.token, (id) => attention.find((request) => request.id === id))
 			return identity
 		},
@@ -97,6 +101,13 @@ const registry = createHandlers(
 		},
 		diffs: { follow: (...args) => diffs.follow(...args) },
 		snapshots: () => snapshots,
+		orchestratorPrompt: __PROJECT_ORCHESTRATOR_PROMPT__,
+		orchestrator: {
+			project: (id) => orchestrator.project(id),
+			session: (id) => orchestrator.session(id),
+			task: (id) => orchestrator.task(id),
+			recipients: (id) => orchestrator.recipients(id),
+		},
 		artifacts: {
 			list: (...args) => artifacts.list(...args),
 			content: (...args) => artifacts.content(...args),

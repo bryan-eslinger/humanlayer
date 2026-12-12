@@ -10,8 +10,9 @@ function M.run(action)
     create = function() require('humanlayer.launcher').start() end,
     archived = function() require('humanlayer.task_actions').archived() end,
     review = function() require('humanlayer.review').open() end,
+    orchestrator = function() require('humanlayer.orchestrator').choose() end,
   }
   if actions[action] then actions[action]()
-  else vim.notify('Choose open, toggle, tasks, needs_you, hosts, create, archived, review, or restart', vim.log.levels.ERROR) end
+  else vim.notify('Choose open, toggle, tasks, needs_you, hosts, create, archived, review, orchestrator, or restart', vim.log.levels.ERROR) end
 end
 return M

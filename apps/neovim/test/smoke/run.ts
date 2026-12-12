@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { verifyArtifactReview } from './artifact-review.test.ts'
 import { concurrentDrafts, verifyConversation } from './conversation.test.ts'
 import { verifyLaunch } from './launch.test.ts'
+import { verifyOrchestration } from './orchestration.test.ts'
 import { verifyReview } from './review.test.ts'
 
 const suite = process.argv[2]
@@ -29,7 +30,7 @@ const temporary = await mkdtemp(join(tmpdir(), 'humanlayer-neovim-'))
 try {
 	const runtime = join(temporary, 'install')
 	await mkdir(runtime)
-	for (const directory of ['lua', 'plugin'])
+	for (const directory of ['lua', 'plugin', 'doc'])
 		await cp(join(app, directory), join(runtime, directory), { recursive: true })
 	if (suite === 'smoke') {
 		await cp(join(app, 'dist'), join(runtime, 'dist'), { recursive: true })
@@ -116,6 +117,7 @@ try {
 			1,
 			'Uncertain responses cannot replay across recovery or a fresh editor',
 		)
+		await verifyOrchestration(nvim, args, environment, temporary)
 	}
 } finally {
 	await rm(temporary, { recursive: true, force: true })

@@ -2,6 +2,7 @@ import type { Snapshots } from './adapters/snapshots.ts'
 import { PROTOCOL_VERSION, VERSION, ProtocolError, object, type Identity, type OverviewEvent } from './protocol.ts'
 import { createArtifacts, type ArtifactSource, type ArtifactCommentSource } from './services/artifacts.ts'
 import { createDiffs, type DiffSource } from './services/diffs.ts'
+import { createOrchestrator, type OrchestratorSource } from './services/orchestrator.ts'
 import { createOverview, type OverviewSource } from './services/overview.ts'
 import { createRequests, type RequestSource } from './services/requests.ts'
 import { createReviews, type ReviewSource } from './services/reviews.ts'
@@ -19,11 +20,20 @@ export interface Backend {
 	reviews?: ReviewSource
 	artifacts?: ArtifactSource
 	artifactComments?: ArtifactCommentSource
+	orchestrator?: OrchestratorSource
+	orchestratorPrompt?: string
 }
 
 export function createHandlers(backend: Backend, notify: (method: string, params: unknown) => void) {
 	let ready = false
 	let accountId = ''
+	const orchestrator =
+		backend.orchestrator && createOrchestrator(backend.orchestrator, backend.orchestratorPrompt ?? '')
+	const requireOrchestrator = () => {
+		requireReady()
+		if (!orchestrator) throw new ProtocolError(-32603, 'Could not open the orchestrator. Rebuild the bridge.')
+		return orchestrator
+	}
 	const artifacts =
 		backend.artifacts &&
 		backend.artifactComments &&
@@ -149,6 +159,8 @@ export function createHandlers(backend: Backend, notify: (method: string, params
 				return null
 			},
 			'session.open': (input: unknown) => requireSessions().open(input),
+			'orchestrator.validate': (input: unknown) => requireOrchestrator().validate(input),
+			'orchestrator.instructions': (input: unknown) => requireOrchestrator().instructions(input),
 			'artifact.subscribe': (input: unknown) => requireArtifacts().subscribe(input),
 			'artifact.close': (input: unknown) => requireArtifacts().close(input),
 			'artifact.open': (input: unknown) => requireArtifacts().open(input),

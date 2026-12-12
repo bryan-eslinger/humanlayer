@@ -4,6 +4,9 @@ function M.project()
   local rows, groups = {}, {}
   local function row(key, label, kind, id, file) table.insert(rows, { key = key, label = clean(label), kind = kind, id = id, file = file }) end
   row('needs-you', 'Needs you', 'attention')
+  for _, entity in pairs(require('humanlayer.store').entities) do
+    if entity.kind == 'project' then groups['project:' .. entity.id] = { name = entity.name, tasks = {} } end
+  end
   for _, entry in ipairs(require('humanlayer.store').tasks()) do
     local project_id = entry.task.projectId
     if type(project_id) ~= 'string' or not require('humanlayer.store').entities['project:' .. project_id] then project_id = 'other' end
@@ -20,6 +23,7 @@ function M.project()
     local group = groups[key]
     row(key, (M.expanded[key] and 'v ' or '> ') .. group.name, 'project')
     if M.expanded[key] then
+      if key ~= 'project:other' then row(key .. ':orchestrator', '  Project orchestrator', 'orchestrator', key:sub(9)) end
       for _, entry in ipairs(group.tasks) do
         local task = entry.task
         local task_key = 'task:' .. task.id
@@ -105,6 +109,7 @@ function M.activate()
   local row = M.rows[vim.api.nvim_win_get_cursor(0)[1] - 2]
   if not row then return end
   if row.kind == 'attention' then require('humanlayer.needs_you').open()
+  elseif row.kind == 'orchestrator' then require('humanlayer.orchestrator').open(row.id)
   elseif row.kind == 'session' then require('humanlayer.views').session(row.id)
   elseif row.kind == 'diff' then require('humanlayer.diff').open(row.id, row.file)
   elseif row.kind == 'artifact' then require('humanlayer.artifacts').open(row.id, row.file.id)

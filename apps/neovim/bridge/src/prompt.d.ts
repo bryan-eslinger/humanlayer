@@ -1,0 +1,1 @@
+declare const __PROJECT_ORCHESTRATOR_PROMPT__: string

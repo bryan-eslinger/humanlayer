@@ -10,16 +10,17 @@ function M.persist(buffer)
 end
 function M.send(buffer, mode)
   local entry = M.entries[buffer]
-  if not entry or entry.pending or entry.confirming then return end
+  if not entry or entry.pending or entry.confirming or entry.validating then return end
   local store = require('humanlayer.store')
   if store.state ~= 'ready' or not vim.deep_equal(entry.draft.context, store.context) then
     vim.notify('Could not send the prompt. Reconnect the draft\'s account before sending.', vim.log.levels.WARN); return
   end
   local submitted = contents(buffer)
   local submitted_tick = vim.api.nvim_buf_get_changedtick(buffer)
+  local child = require('humanlayer.bridge').child
   if not submitted:find('%S') then return end
   local function dispatch()
-    if not vim.api.nvim_buf_is_valid(buffer) or store.state ~= 'ready' or not vim.deep_equal(entry.draft.context, store.context) then
+    if not vim.api.nvim_buf_is_valid(buffer) or child ~= require('humanlayer.bridge').child or store.state ~= 'ready' or store.stale or not vim.deep_equal(entry.draft.context, store.context) then
       vim.notify('Could not send the prompt. Reconnect the draft\'s account before sending.', vim.log.levels.WARN); return
     end
     local previous_submitted, previous_outcome = entry.draft.submitted, entry.draft.outcome
@@ -51,13 +52,22 @@ function M.send(buffer, mode)
       else vim.notify(outcome == 'queued' and 'Prompt queued' or 'Prompt sent') end
     end)
   end
+  local function validated_dispatch()
+    if not entry.draft.orchestrator then dispatch(); return end
+    entry.validating = true
+    require('humanlayer.bridge').request('orchestrator.validate', entry.draft.orchestrator, function(err)
+      entry.validating = false
+      if err then vim.notify('Could not initialize the orchestrator. Your draft is saved; check session access and project membership.', vim.log.levels.WARN); return end
+      dispatch()
+    end)
+  end
   if entry.draft.submitted then
     entry.confirming = true
     vim.ui.select({ 'Cancel', 'Send again' }, { prompt = 'Check the conversation and queued messages first. Sending again can duplicate your prompt.' }, function(choice)
       entry.confirming = false
-      if choice == 'Send again' and not entry.pending and vim.api.nvim_buf_is_valid(buffer) then dispatch() end
+      if choice == 'Send again' and not entry.pending and vim.api.nvim_buf_is_valid(buffer) then validated_dispatch() end
     end)
-  else dispatch() end
+  else validated_dispatch() end
 end
 local function create(id, context, record)
   local key = require('humanlayer.state_paths').scope(context) .. ':' .. id
@@ -99,22 +109,23 @@ local function create(id, context, record)
   if draft.submitted then vim.notify('This draft has an unconfirmed send. Check the conversation and queued messages before sending again.', vim.log.levels.WARN) end
   return buffer
 end
-function M.open(id)
+function M.open(id, opened)
+  local function finish(buffer) if buffer and opened then opened(buffer) end; return buffer end
   local context = require('humanlayer.store').context
   if not context then vim.notify('Connect your account before composing a prompt', vim.log.levels.WARN); return end
   local key = require('humanlayer.state_paths').scope(context) .. ':' .. id
   local buffer = M.buffers[key]
-  if buffer and vim.api.nvim_buf_is_valid(buffer) then require('humanlayer.views').content(buffer); return buffer end
+  if buffer and vim.api.nvim_buf_is_valid(buffer) then require('humanlayer.views').content(buffer); return finish(buffer) end
   if M.unsaved[key] then
     local draft = M.unsaved[key]
     M.unsaved[key] = nil
-    return create(id, context, { id = draft.parent, draftId = draft.draftId, text = draft.text, outcome = draft.outcome, submitted = draft.submitted })
+    return finish(create(id, context, { id = draft.parent, draftId = draft.draftId, text = draft.text, outcome = draft.outcome, submitted = draft.submitted, orchestrator = draft.orchestrator }))
   end
   local records = drafts.list(context, id)
-  if #records <= 1 then return create(id, context, records[1]) end
+  if #records <= 1 then return finish(create(id, context, records[1])) end
   vim.ui.select(records, { prompt = 'Choose a saved draft; other versions are preserved', format_item = function(record)
     return record.id:sub(1, 8) .. ' - ' .. record.text:gsub('\n', ' '):sub(1, 70)
-  end }, function(record) if record then create(id, context, record) end end)
+  end }, function(record) if record then finish(create(id, context, record)) end end)
 end
 vim.api.nvim_create_autocmd('VimLeavePre', { callback = function()
   for buffer in pairs(M.entries) do M.persist(buffer) end

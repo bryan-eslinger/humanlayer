@@ -11,7 +11,7 @@ import type { ArtifactThread } from '../../bridge/src/services/artifacts.ts'
 import { requestEntities, type RequestDetail } from '../../bridge/src/services/attention.ts'
 import { projectHost } from '../../bridge/src/services/hosts.ts'
 import { serve } from '../../bridge/src/transport.ts'
-import { taskFixture } from '../bridge/task-fixture.ts'
+import { taskFixture, projectId } from '../bridge/task-fixture.ts'
 
 const state = process.env.HUMANLAYER_TEST_STATE
 if (!state) throw new Error('Test state directory is required')
@@ -24,7 +24,13 @@ let active = false
 const sessionFollowers = new Set<string>()
 const request = JSON.parse(await readFile(process.env.HUMANLAYER_TEST_REQUEST as string, 'utf8')) as RequestDetail
 const pendingRequests = () =>
-	[request, { ...request, id: 'request-lost' }].filter((item) => !existsSync(join(state, item.id)))
+	[
+		request,
+		{ ...request, id: 'request-lost' },
+		...created
+			.filter((row) => row.name === 'Orchestration acceptance')
+			.map((row) => ({ ...request, id: 'orchestration-approval', taskId: row.taskId, sessionId: row.sessionId })),
+	].filter((item) => !existsSync(join(state, item.id)))
 let publishOverview: (() => void) | undefined
 const createdPath = join(state, 'created-tasks.json')
 const created: { taskId: string; sessionId: string; name: string; projectId: string | null; archived: boolean }[] =
@@ -82,6 +88,29 @@ tasks.session = async (id) => {
 }
 const registry = createHandlers(
 	{
+		orchestratorPrompt: __PROJECT_ORCHESTRATOR_PROMPT__,
+		orchestrator: {
+			project: async (id) => ({ id, name: 'Project', archived: false }),
+			session: async (id) => {
+				const row = created.find((row) => row.sessionId === id)
+				return row && { id, taskId: row.taskId, archived: row.archived }
+			},
+			task: async (id) => {
+				const row = created.find((row) => row.taskId === id)
+				return row && { id, projectId: row.projectId, archived: row.archived }
+			},
+			recipients: async (taskId) =>
+				created
+					.filter((row) => row.taskId === taskId)
+					.map((row) => ({
+						id: row.sessionId,
+						taskId,
+						name: row.name,
+						status: 'running',
+						eligible: !row.archived,
+						activity: 1,
+					})),
+		},
 		initialize: async (input) => {
 			snapshots = await snapshotStore(state, identity, (input as { instanceId: string }).instanceId)
 			return identity
@@ -174,7 +203,14 @@ const registry = createHandlers(
 				persistReview()
 			},
 			recipients: async (taskId) => [
-				{ id: 'session-1', taskId, name: 'Review recipient', status: 'running', activity: 10, eligible: true },
+				{
+					id: created.find((row) => row.taskId === taskId)?.sessionId ?? 'session-1',
+					taskId,
+					name: 'Review recipient',
+					status: 'running',
+					activity: 10,
+					eligible: true,
+				},
 			],
 			send: async (input) => {
 				record(
@@ -214,6 +250,7 @@ const registry = createHandlers(
 					if (!signal.aborted)
 						publish([
 							...fixture.entities,
+							{ kind: 'project', id: projectId, name: 'Orchestration project' },
 							...requestEntities(pendingRequests()),
 							projectHost({ host_id: 'host-selected', host_name: 'Chosen host', status: 'online' }),
 							...created

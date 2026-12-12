@@ -9,6 +9,7 @@
 		"test:bridge": "bun test/run-node.ts --test test/bridge/*.test.ts",
 		"test:headless": "bun test/run-node.ts test/smoke/run.ts headless",
 		"test:smoke": "bun test/run-node.ts test/smoke/run.ts smoke",
+		"test:live": "bun test/run-node.ts test/live/acceptance.ts",
 		"test": "bun run build && bun run test:bridge && bun run test:headless && bun run test:smoke"
 	},
 	"dependencies": {

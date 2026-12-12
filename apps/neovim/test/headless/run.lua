@@ -6,6 +6,14 @@ local function run()
   assert(pcall(require, 'telescope.pickers'), 'Telescope and plenary.nvim must be installed')
   vim.cmd('runtime plugin/humanlayer.lua')
   assert(package.loaded['humanlayer.bridge'] == nil, 'Plugin registration must not eagerly start the bridge')
+  if vim.env.HUMANLAYER_TEST_SUITE == 'headless' then
+    vim.cmd('helptags ' .. vim.fn.fnameescape(vim.env.HUMANLAYER_TEST_RUNTIME .. '/doc'))
+    vim.cmd('help humanlayer-orchestrator')
+    assert(vim.bo.filetype == 'help')
+    assert(vim.api.nvim_buf_get_name(0) == vim.env.HUMANLAYER_TEST_RUNTIME .. '/doc/humanlayer.txt')
+    vim.cmd('bwipeout')
+    assert(package.loaded['humanlayer.bridge'] == nil, 'Reading native help must not start a bridge')
+  end
   if vim.env.HUMANLAYER_TEST_SUITE == 'smoke' then
     dofile(assert(vim.env.HUMANLAYER_TEST_SPEC) .. '/smoke_spec.lua')
   elseif vim.env.HUMANLAYER_TEST_SUITE == 'conversation-restore' then
@@ -26,6 +34,8 @@ local function run()
     dofile(assert(vim.env.HUMANLAYER_TEST_SPEC) .. '/artifact_smoke_spec.lua')
   elseif vim.env.HUMANLAYER_TEST_SUITE == 'artifact-restore' then
     dofile(assert(vim.env.HUMANLAYER_TEST_SPEC) .. '/artifact_restore_spec.lua')
+  elseif vim.env.HUMANLAYER_TEST_SUITE == 'orchestration' or vim.env.HUMANLAYER_TEST_SUITE == 'orchestration-restore' then
+    dofile(assert(vim.env.HUMANLAYER_TEST_SPEC) .. '/' .. vim.env.HUMANLAYER_TEST_SUITE:gsub('-', '_') .. '_spec.lua')
   else
     dofile(assert(vim.env.HUMANLAYER_TEST_SPEC) .. '/overview_spec.lua')
     dofile(assert(vim.env.HUMANLAYER_TEST_SPEC) .. '/drafts_spec.lua')
@@ -35,6 +45,7 @@ local function run()
     dofile(assert(vim.env.HUMANLAYER_TEST_SPEC) .. '/diff_spec.lua')
     dofile(assert(vim.env.HUMANLAYER_TEST_SPEC) .. '/comments_spec.lua')
     dofile(assert(vim.env.HUMANLAYER_TEST_SPEC) .. '/artifacts_spec.lua')
+    dofile(assert(vim.env.HUMANLAYER_TEST_SPEC) .. '/associations_spec.lua')
   end
 end
 local ok, err = xpcall(run, debug.traceback)

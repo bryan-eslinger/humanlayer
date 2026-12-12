@@ -11,8 +11,11 @@ local function request(method, params, callback)
   end)
 end
 local function open_created(entry, result)
+  local first = not entry.opened_created
+  entry.opened_created = true
   entry.state = 'created'
   require('humanlayer.views').session(result.sessionId)
+  if first and entry.on_created then entry.on_created(result) end
 end
 function M.reconcile(entry)
   if not ready(entry.context) or not entry.prepared or entry.state == 'pending' then return end
@@ -88,13 +91,14 @@ function M.disconnected()
     if entry.state == 'preparing' or entry.state == 'prepared' then entry.state, entry.prepared = 'editing', nil end
   end
 end
-function M.edit(input, context)
+function M.edit(input, context, options)
   context = context or vim.deepcopy(require('humanlayer.store').context)
   if not ready(context) then notify('Reconnect the account that prepared this launch before creating a task'); return end
   local buffer = require('humanlayer.views').buffer('humanlayer://launch/' .. tostring(vim.uv.hrtime()))
-  local entry = { buffer = buffer, input = input, context = context, state = 'editing' }
+  local entry = { buffer = buffer, input = input, context = context, state = 'editing', on_created = options and options.on_created }
   table.insert(M.launches, entry)
   vim.bo[buffer].buftype, vim.bo[buffer].filetype, vim.bo[buffer].modifiable = 'acwrite', 'markdown', true
+  if options and options.prompt then vim.api.nvim_buf_set_lines(buffer, 0, -1, false, vim.split(options.prompt, '\n', { plain = true })) end
   vim.api.nvim_buf_create_user_command(buffer, 'HumanLayerCreate', function() M.prepare(entry) end, {})
   vim.api.nvim_buf_create_user_command(buffer, 'HumanLayerReconcile', function() M.reconcile(entry) end, {})
   vim.api.nvim_create_autocmd('BufWriteCmd', { buffer = buffer, callback = function() M.prepare(entry) end })
@@ -104,7 +108,7 @@ function M.edit(input, context)
   vim.notify('Write a multiline prompt, then :HumanLayerCreate to inspect the launch preview. Launch drafts and IDs stay in this editor only.', vim.log.levels.INFO)
   return entry
 end
-local function configure(input, options, context)
+local function configure(input, options, context, launch)
   vim.ui.select(options.presets, { prompt = 'Choose an existing workflow', format_item = function(item) return item.label end }, function(preset)
     if not preset then return end
     input.preset = preset.id
@@ -120,14 +124,14 @@ local function configure(input, options, context)
           local modes = { { id = 'default', label = 'Manual' }, { id = 'accept_edits', label = 'Auto-accept edits' }, { id = 'bypass', label = 'Bypass permissions' } }
           if preset.id ~= 'freeform' and preset.id ~= 'small' then modes = { { id = 'bypass', label = 'Bypass permissions (required by this existing preset)' } } end
           vim.ui.select(modes, { prompt = 'Permissions - inspect the final preview before creating', format_item = function(item) return item.label end }, function(mode)
-            if mode then input.permissionsMode = mode.id; M.edit(input, context) end
+            if mode then input.permissionsMode = mode.id; M.edit(input, context, launch) end
           end)
         end)
       end)
     end)
   end)
 end
-function M.start(hostId)
+function M.start(hostId, launch)
   local store = require('humanlayer.store')
   if store.stale or store.state ~= 'ready' then notify('Open the task list and connect before creating a task'); return end
   if not hostId then require('humanlayer.pickers.hosts').open(); return end
@@ -137,15 +141,19 @@ function M.start(hostId)
   local projects = { { id = false, name = 'Existing directory on this host' } }
   for _, entity in pairs(store.entities) do if entity.kind == 'project' then table.insert(projects, entity) end end
   table.sort(projects, function(a, b) return a.name < b.name end)
+  if launch then
+    projects = vim.tbl_filter(function(project) return project.id == launch.projectId end, projects)
+  end
   vim.ui.select(projects, { prompt = 'Project on ' .. host.name, format_item = function(item) return item.name end }, function(project)
     if not project or not ready(context) then return end
     local input = { hostId = hostId }
     if project.id then input.projectId = project.id end
     request('tasks.launchOptions', input, function(options)
       if not ready(context) then return end
+      if launch then options.presets = vim.tbl_filter(function(preset) return preset.id == 'freeform' end, options.presets) end
       if project.id then
         vim.ui.select(options.repositories, { prompt = 'Default launch repository (all project repositories are included)', format_item = function(item) return item.identity .. (item.default and ' (project default)' or '') end }, function(repository)
-          if repository then input.repositoryIdentity = repository.identity; configure(input, options, context) end
+          if repository then input.repositoryIdentity = repository.identity; configure(input, options, context, launch) end
         end)
       else
         vim.ui.input({ prompt = 'Absolute existing directory on ' .. host.name .. ': ' }, function(directory)

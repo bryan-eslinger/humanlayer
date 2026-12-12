@@ -1,4 +1,4 @@
-import { mkdir } from 'node:fs/promises'
+import { mkdir, readFile } from 'node:fs/promises'
 
 await mkdir(new URL('./dist/', import.meta.url), { recursive: true })
 for (const [entrypoint, name] of [
@@ -9,6 +9,11 @@ for (const [entrypoint, name] of [
 		entrypoints: [new URL(entrypoint, import.meta.url).pathname],
 		target: 'node',
 		format: 'esm',
+		define: {
+			__PROJECT_ORCHESTRATOR_PROMPT__: JSON.stringify(
+				await readFile(new URL('./bridge/prompts/project-orchestrator.md', import.meta.url), 'utf8'),
+			),
+		},
 		outdir: new URL('./dist/', import.meta.url).pathname,
 		naming: name,
 	})
