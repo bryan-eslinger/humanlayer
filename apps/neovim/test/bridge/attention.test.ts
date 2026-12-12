@@ -2,11 +2,143 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
 
-import { overviewSource } from '../../bridge/src/adapters/overview.ts'
+import { normalize, overviewSource } from '../../bridge/src/adapters/overview.ts'
+import { Shape } from '../../bridge/src/adapters/shapes.ts'
 import type { Entity } from '../../bridge/src/protocol.ts'
-import { projectRequests, requestEntities } from '../../bridge/src/services/attention.ts'
+import { projectRequests, requestEntities, type RequestDetail } from '../../bridge/src/services/attention.ts'
 
 const sessions: Entity[] = [{ kind: 'session', id: 's1', taskId: 't1', name: 'Session', status: 'Idle', hostId: 'h1' }]
+const wireSessionId = '0193eeba-0000-7000-8000-000000000010'
+const wireTaskId = '0193eeba-0000-7000-8000-000000000040'
+const wireFixture = new URL('../fixtures/requests/electric.json', import.meta.url)
+
+test('Electric JSONB inputs decode once while malformed and scalar inputs remain inspectable', async () => {
+	const messages = JSON.parse(await readFile(wireFixture, 'utf8'))
+	const entities: Entity[] = [{ ...sessions[0]!, id: wireSessionId }]
+	const requests = projectRequests(
+		messages
+			.filter((message: { value?: unknown }) => message.value)
+			.map((message: { value: Record<string, unknown> }) => message.value),
+		entities,
+	)
+	assert.equal(requests.length, 2, 'Raw wire inputs do not suppress pending request summaries')
+	assert.deepEqual(requests[0]?.questions, [
+		{ question: 'Which checks?', multiSelect: false, options: [{ label: 'Unit', description: 'Run unit tests' }] },
+	])
+	assert.equal(requests[1]?.details, 'Build safely\n\nRun tests first.')
+	const row = messages[0].value
+	for (const input of [
+		null,
+		[],
+		123,
+		'invalid JSON',
+		'null',
+		'[]',
+		'123',
+		'"text"',
+		JSON.stringify(row.tool_input),
+	]) {
+		const request = projectRequests([{ ...row, tool_input: input }], entities)[0]!
+		assert.deepEqual(request.questions, [])
+		assert.equal(typeof request.details, 'string')
+	}
+	assert.deepEqual(
+		projectRequests([{ ...row, tool_input: JSON.parse(row.tool_input) }], entities)[0]?.questions,
+		requests[0]?.questions,
+	)
+})
+
+test('raw Electric snapshot, partial updates, deletion and rotation preserve request joins and status filtering', async () => {
+	const original = globalThis.fetch
+	const messages = JSON.parse(await readFile(wireFixture, 'utf8'))
+	const [question, plan] = messages
+	const batches = [
+		Response.json(messages, { headers: { 'electric-offset': '1_0', 'electric-handle': 'first' } }),
+		Response.json([
+			{
+				key: question.key,
+				value: { tool_input: '{"questions":[]}', updated_at: '1797033600002' },
+				headers: { operation: 'update' },
+			},
+		]),
+		Response.json([
+			{ key: question.key, value: { status: 'approved' }, headers: { operation: 'update' } },
+			{ key: plan.key, value: { status: 'denied' }, headers: { operation: 'update' } },
+		]),
+		Response.json([
+			{ key: question.key, value: { status: 'pending' }, headers: { operation: 'update' } },
+			{ key: plan.key, headers: { operation: 'delete' } },
+		]),
+		new Response(null, { status: 409, headers: { 'electric-handle': 'rotated' } }),
+		Response.json([{ headers: { control: 'up-to-date' } }]),
+	]
+	let poll = 0
+	globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+		const request = new Request(input, init)
+		const url = new URL(request.url)
+		assert.equal(url.pathname, '/v2/approvals')
+		assert.equal(request.headers.get('Authorization'), 'Bearer fake-token')
+		if (poll === 1) {
+			assert.equal(url.searchParams.get('live'), 'true')
+			assert.equal(url.searchParams.get('handle'), 'first')
+			assert.equal(url.searchParams.get('offset'), '1_0')
+		}
+		if (poll === 5) {
+			assert.equal(url.searchParams.get('offset'), '-1')
+			assert.equal(url.searchParams.get('handle'), 'rotated')
+			assert.equal(url.searchParams.has('live'), false)
+		}
+		return batches[poll++]!
+	}) as typeof fetch
+	try {
+		const shape = new Shape('http://localhost:8888/v2/approvals')
+		const entities = normalize(
+			[],
+			[{ id: wireTaskId, name: 'Task', archived: 'false', is_draft: 'false', resource_owner_user_id: 'user' }],
+			[
+				{
+					id: wireSessionId,
+					task_id: wireTaskId,
+					title: 'Session',
+					archived: 'false',
+					status: 'needs_approval',
+					host_id: 'h1',
+				},
+			],
+			'user',
+		)
+		const requests = () => projectRequests(shape.current(), entities)
+		await shape.poll('fake-token', new AbortController().signal)
+		assert.equal(shape.ready, true)
+		assert.equal(requests().length, 2)
+		assert(
+			requests().every((request) => request.sessionId === wireSessionId && request.taskId === wireTaskId),
+			'Join uses session identity, not nullable or incorrect approval task IDs',
+		)
+		assert.equal(
+			projectRequests(shape.current(), []).length,
+			0,
+			'Ineligible sessions cannot gain visibility from approvals',
+		)
+		const revision = requests()[0]!.revision
+		await shape.poll('fake-token', new AbortController().signal)
+		assert.equal(requests().length, 2)
+		assert.notEqual(requests()[0]!.revision, revision)
+		assert.deepEqual(requests()[0]!.questions, [])
+		await shape.poll('fake-token', new AbortController().signal)
+		assert.equal(requests().length, 0)
+		await shape.poll('fake-token', new AbortController().signal)
+		assert.equal(requests().length, 1)
+		await shape.poll('fake-token', new AbortController().signal)
+		assert.equal(shape.ready, false)
+		assert.equal(requests().length, 0)
+		await shape.poll('fake-token', new AbortController().signal)
+		assert.equal(shape.ready, true)
+		assert.equal(requests().length, 0, 'Rotated snapshots do not resurrect removed requests')
+	} finally {
+		globalThis.fetch = original
+	}
+})
 test('requests follow eligible source sessions and validate unknown tool inputs conservatively', async () => {
 	const fixture = JSON.parse(await readFile(new URL('../fixtures/requests/pending.json', import.meta.url), 'utf8'))
 	const row = {
@@ -57,9 +189,12 @@ test('requests follow eligible source sessions and validate unknown tool inputs 
 
 test('production overview follows only summaries and approvals, never global conversation detail', async () => {
 	const original = globalThis.fetch
+	const approvals = JSON.parse(await readFile(wireFixture, 'utf8'))
 	const paths = new Set<string>()
 	const controller = new AbortController()
 	let attentionCount = 0
+	let published: Entity[] = []
+	let details: RequestDetail[] = []
 	globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
 		const request = new Request(input, init),
 			path = new URL(request.url).pathname
@@ -68,29 +203,27 @@ test('production overview follows only summaries and approvals, never global con
 		if (path.endsWith('/projects/v2/list')) return Response.json({ projects: [] })
 		const row =
 			path === '/v2/tasks'
-				? { id: 't1', name: 'Task', archived: 'false', is_draft: 'false', resource_owner_user_id: 'user' }
+				? { id: wireTaskId, name: 'Task', archived: 'false', is_draft: 'false', resource_owner_user_id: 'user' }
 				: path === '/v2/sessions'
 					? {
-							id: 's1',
-							task_id: 't1',
+							id: wireSessionId,
+							task_id: wireTaskId,
 							title: 'Session',
 							archived: 'false',
-							status: 'ready_for_input',
+							status: 'needs_approval',
 							host_id: 'h1',
 						}
-					: {
-							id: 'request-1',
-							session_id: 's1',
-							status: 'pending',
-							tool_name: 'Bash',
-							tool_input: { command: 'never execute' },
-						}
+					: undefined
 		if (request.url.includes('offset=-1'))
 			return new Response(
-				JSON.stringify([
-					{ key: row.id, value: row, headers: { operation: 'insert' } },
-					{ headers: { control: 'up-to-date' } },
-				]),
+				JSON.stringify(
+					path === '/v2/approvals'
+						? approvals
+						: [
+								{ key: row?.id, value: row, headers: { operation: 'insert' } },
+								{ headers: { control: 'up-to-date' } },
+							],
+				),
 				{ headers: { 'electric-offset': '1_0', 'electric-handle': 'fake-handle' } },
 			)
 		return new Promise<Response>((_, reject) => {
@@ -107,12 +240,16 @@ test('production overview follows only summaries and approvals, never global con
 				'user',
 				(requests) => {
 					attentionCount = requests.length
+					if (requests.length) details = requests
 				},
 			).follow(controller.signal, (entities) => {
-				assert.equal(entities.filter((entity) => entity.kind === 'request').length, 1)
+				published = entities
 				controller.abort()
 			}),
 		)
+		assert.equal(published.filter((entity) => entity.kind === 'request').length, 2)
+		assert.equal(details[0]?.questions[0]?.question, 'Which checks?')
+		assert.equal(details[1]?.details, 'Build safely\n\nRun tests first.')
 		assert.deepEqual([...paths].sort(), [
 			'/rpc/api/v1/projects/v2/list',
 			'/v2/approvals',

@@ -1,0 +1,48 @@
+[
+	{
+		"key": "\"public\".\"approvals\"/\"0193eeba-0000-7000-8000-000000000001\"",
+		"value": {
+			"id": "0193eeba-0000-7000-8000-000000000001",
+			"session_id": "0193eeba-0000-7000-8000-000000000010",
+			"task_id": null,
+			"organization_id": "0193eeba-0000-7000-8000-000000000020",
+			"user_id": "user",
+			"resource_owner_user_id": "user",
+			"host_id": "0193eeba-0000-7000-8000-000000000030",
+			"status": "pending",
+			"tool_name": "AskUserQuestion",
+			"tool_input": "{\"questions\":[{\"question\":\"Which checks?\",\"multiSelect\":false,\"options\":[{\"label\":\"Unit\",\"description\":\"Run unit tests\"}]}]}",
+			"suggestions": null,
+			"created_at": "1797033600000",
+			"updated_at": "1797033600000",
+			"responded_at": null
+		},
+		"headers": { "operation": "insert" }
+	},
+	{
+		"key": "\"public\".\"approvals\"/\"0193eeba-0000-7000-8000-000000000002\"",
+		"value": {
+			"id": "0193eeba-0000-7000-8000-000000000002",
+			"session_id": "0193eeba-0000-7000-8000-000000000010",
+			"task_id": "0193eeba-0000-7000-8000-000000000099",
+			"status": "pending",
+			"tool_name": "ExitPlanMode",
+			"tool_input": "{\"plan\":\"Build safely\\n\\nRun tests first.\"}",
+			"created_at": "1797033600001",
+			"updated_at": "1797033600001"
+		},
+		"headers": { "operation": "insert" }
+	},
+	{
+		"key": "\"public\".\"approvals\"/\"0193eeba-0000-7000-8000-000000000003\"",
+		"value": {
+			"id": "0193eeba-0000-7000-8000-000000000003",
+			"session_id": "0193eeba-0000-7000-8000-000000000011",
+			"status": "pending",
+			"tool_name": "Bash",
+			"tool_input": "{\"command\":\"bun test\"}"
+		},
+		"headers": { "operation": "insert" }
+	},
+	{ "headers": { "control": "up-to-date" } }
+]

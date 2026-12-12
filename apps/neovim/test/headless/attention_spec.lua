@@ -67,6 +67,16 @@ update('s2', 'Running'); update('s2', 'Idle')
 assert(not unread.sessions.s2, 'Visible conversations do not become unread')
 conversation.open('s1')
 assert(#store.attention('s1') == 1, 'Viewing a conversation never dismisses approval')
+local previous_select = vim.ui.select
+local chosen_request
+vim.ui.select = function(items, _, callback)
+  assert(#items == 1 and items[1].id == summary.id, 'The transcript command selects requests for its actual session')
+  chosen_request = items[1]
+  callback(nil)
+end
+vim.cmd('HumanLayerRequests')
+assert(chosen_request and chosen_request.sessionId == 's1')
+vim.ui.select = previous_select
 requests.inspect(summary)
 assert(not vim.bo[vim.api.nvim_get_current_buf()].modifiable)
 local select, input = vim.ui.select, vim.ui.input

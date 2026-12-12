@@ -23,6 +23,15 @@ function record(value: unknown): Record<string, unknown> {
 		? (value as Record<string, unknown>)
 		: {}
 }
+function toolInput(value: unknown): unknown {
+	if (typeof value !== 'string') return value
+	// Electric serializes JSONB as text; native API rows are already decoded.
+	try {
+		return JSON.parse(value)
+	} catch {
+		return value
+	}
+}
 function questions(value: unknown): Question[] {
 	if (!Array.isArray(value) || value.length === 0) return []
 	const result: Question[] = []
@@ -64,7 +73,8 @@ export function projectRequests(rows: Record<string, unknown>[], entities: Entit
 		if (!session || row.status !== 'pending' || typeof row.id !== 'string') return []
 		const tool = typeof row.tool_name === 'string' ? row.tool_name : 'Unknown tool'
 		const name = tool.toLowerCase().replace(/_/g, '')
-		const input = record(row.tool_input)
+		const decodedInput = toolInput(row.tool_input)
+		const input = record(decodedInput)
 		const kind = name === 'exitplanmode' ? 'plan' : name === 'askuserquestion' ? 'question' : 'tool'
 		return [
 			{
@@ -82,7 +92,7 @@ export function projectRequests(rows: Record<string, unknown>[], entities: Entit
 				details:
 					kind === 'plan' && typeof input.plan === 'string'
 						? input.plan
-						: JSON.stringify(row.tool_input ?? null, null, 2),
+						: JSON.stringify(decodedInput ?? null, null, 2),
 				questions: kind === 'question' ? questions(input.questions) : [],
 			},
 		]
