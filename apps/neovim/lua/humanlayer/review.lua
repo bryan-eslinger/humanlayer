@@ -111,7 +111,7 @@ function M.open(taskId)
     local function render()
       if not vim.api.nvim_buf_is_valid(buf) then return end
       local detail = store().reviews[taskId]
-      local lines = { 'Diff comments', detail and not detail.stale and 'Saved threads; sending does not resolve' or 'Comments unavailable or stale; reconnect to refresh', ':HumanLayerReviewSend | :HumanLayerReviewDrafts', '' }
+      local lines = { 'Task review comments', detail and not detail.stale and 'Saved threads; sending does not resolve' or 'Comments unavailable or stale; reconnect to refresh', ':HumanLayerReviewSend | :HumanLayerReviewDrafts', '' }
       local rows = {}
       for _, thread in ipairs(detail and detail.entities or {}) do
         table.insert(lines, (thread.resolved and '[Resolved] ' or '[Open] ') .. thread.location:gsub('[\r\n]', ' ') .. ' - ' .. thread.id)

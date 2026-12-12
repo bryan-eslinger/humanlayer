@@ -4,6 +4,7 @@ export interface Config {
 	environment: 'local' | 'dev' | 'beta' | 'prod'
 	apiOrigin: string
 	syncOrigin: string
+	appOrigin?: string
 }
 
 export function configFrom(input: unknown): Config {
@@ -34,9 +35,11 @@ export function configFrom(input: unknown): Config {
 		}
 		return url.origin
 	}
-	return {
+	const config: Config = {
 		environment: environment as Config['environment'],
 		apiOrigin: origin(value.apiOrigin),
 		syncOrigin: origin(value.syncOrigin),
 	}
+	if (value.appOrigin) config.appOrigin = origin(value.appOrigin)
+	return config
 }

@@ -1,5 +1,6 @@
 import type { Snapshots } from './adapters/snapshots.ts'
 import { PROTOCOL_VERSION, VERSION, ProtocolError, object, type Identity, type OverviewEvent } from './protocol.ts'
+import { createArtifacts, type ArtifactSource, type ArtifactCommentSource } from './services/artifacts.ts'
 import { createDiffs, type DiffSource } from './services/diffs.ts'
 import { createOverview, type OverviewSource } from './services/overview.ts'
 import { createRequests, type RequestSource } from './services/requests.ts'
@@ -16,15 +17,34 @@ export interface Backend {
 	diffs?: DiffSource
 	snapshots?: () => Snapshots
 	reviews?: ReviewSource
+	artifacts?: ArtifactSource
+	artifactComments?: ArtifactCommentSource
 }
 
 export function createHandlers(backend: Backend, notify: (method: string, params: unknown) => void) {
 	let ready = false
 	let accountId = ''
+	const artifacts =
+		backend.artifacts &&
+		backend.artifactComments &&
+		backend.snapshots &&
+		createArtifacts(backend.artifacts, backend.artifactComments, backend.snapshots, (event) =>
+			notify('artifact.event', event),
+		)
+	const requireArtifacts = () => {
+		requireReady()
+		if (!artifacts) throw new ProtocolError(-32603, 'Could not open artifacts. Rebuild the bridge.')
+		return artifacts
+	}
 	const reviews =
 		backend.reviews &&
 		backend.snapshots &&
-		createReviews(backend.reviews, backend.snapshots, (event) => notify('review.event', event))
+		createReviews(
+			backend.reviews,
+			backend.snapshots,
+			(event) => notify('review.event', event),
+			artifacts || undefined,
+		)
 	const requireReviews = () => {
 		requireReady()
 		if (!reviews) throw new ProtocolError(-32603, 'Could not open comments. Rebuild the bridge.')
@@ -54,6 +74,7 @@ export function createHandlers(backend: Backend, notify: (method: string, params
 			(error) => {
 				ready = false
 				reviews?.clear()
+				artifacts?.clear()
 				tasks?.clear()
 				diffs?.closeAll()
 				overview.close()
@@ -69,6 +90,7 @@ export function createHandlers(backend: Backend, notify: (method: string, params
 		(error) => {
 			ready = false
 			reviews?.clear()
+			artifacts?.clear()
 			tasks?.clear()
 			diffs?.closeAll()
 			overview.close()
@@ -104,6 +126,7 @@ export function createHandlers(backend: Backend, notify: (method: string, params
 				tasks?.clear()
 				diffs?.closeAll()
 				reviews?.clear()
+				artifacts?.clear()
 				ready = false
 				try {
 					const identity = await backend.initialize(params.config)
@@ -126,6 +149,13 @@ export function createHandlers(backend: Backend, notify: (method: string, params
 				return null
 			},
 			'session.open': (input: unknown) => requireSessions().open(input),
+			'artifact.subscribe': (input: unknown) => requireArtifacts().subscribe(input),
+			'artifact.close': (input: unknown) => requireArtifacts().close(input),
+			'artifact.open': (input: unknown) => requireArtifacts().open(input),
+			'artifact.versions': (input: unknown) => requireArtifacts().versions(input),
+			'artifact.external': (input: unknown) => requireArtifacts().external(input),
+			'artifact.freeze': (input: unknown) => requireArtifacts().freeze(input),
+			'artifact.matches': (input: unknown) => requireArtifacts().matches(input),
 			'diff.subscribe': (input: unknown) => requireDiffs().subscribe(input),
 			'review.freeze': (input: unknown) => requireReviews().freeze(input),
 			'review.beginReply': (input: unknown) => requireReviews().beginReply(input),
@@ -165,6 +195,7 @@ export function createHandlers(backend: Backend, notify: (method: string, params
 			'bridge.shutdown': () => {
 				ready = false
 				reviews?.clear()
+				artifacts?.clear()
 				tasks?.clear()
 				diffs?.closeAll()
 				overview.close()
@@ -175,6 +206,7 @@ export function createHandlers(backend: Backend, notify: (method: string, params
 		close: () => {
 			ready = false
 			reviews?.clear()
+			artifacts?.clear()
 			tasks?.clear()
 			diffs?.closeAll()
 			overview.close()

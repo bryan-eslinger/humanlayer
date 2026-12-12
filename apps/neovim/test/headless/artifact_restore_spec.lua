@@ -1,0 +1,18 @@
+require('humanlayer.config').setup({ node = vim.env.HUMANLAYER_TEST_NODE, bridge = vim.env.HUMANLAYER_TEST_RUNTIME .. '/dist/test-bridge.js' })
+local store, bridge = require('humanlayer.store'), require('humanlayer.bridge')
+require('humanlayer.tree').open()
+assert(vim.wait(5000, function() return not store.stale end))
+local comments = require('humanlayer.comments')
+local records = require('humanlayer.drafts').list(store.context, 'review:t1')
+local record
+for _, candidate in ipairs(records) do if candidate.text == 'Restore artifact draft\nNo automatic publication' then record = candidate end end
+assert(record and record.review.artifactHandle)
+local buf = comments.edit(record.review, record)
+assert(table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), '\n') == record.text)
+vim.cmd('HumanLayerCommentContext')
+assert(vim.wait(4000, function() return vim.b.humanlayer_artifact ~= nil end))
+assert(vim.api.nvim_buf_get_lines(0, 1, 2, false)[1] == 'Captured text')
+assert(not next(require('humanlayer.subscriptions').sessions))
+assert(not next(require('humanlayer.subscriptions').diffs))
+bridge.shutdown()
+assert(vim.wait(3000, function() return bridge.child == nil end))

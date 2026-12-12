@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { setTimeout } from 'node:timers/promises'
 
+import { uuidv7 } from 'uuidv7'
+
 import type { DiffCommentAnchor } from '../../../../../packages/db/src/zodschemas/diff-comment-anchor.ts'
 import { getComparisonDiff } from '../../../../../packages/ui/src/lib/diff-review/build-code-view-items.ts'
 import { buildDiffCommentSelectedDiff } from '../../../../../packages/ui/src/lib/diff-review/diff-comment-excerpt.ts'
@@ -11,6 +13,7 @@ import type {
 } from '../../../../../packages/ui/src/lib/diff-review/project-diff-comments.ts'
 import type { Snapshots } from '../adapters/snapshots.ts'
 import { object, ProtocolError, text } from '../protocol.ts'
+import { quotedSelection, type Artifacts } from './artifacts.ts'
 import type { SessionSource } from './sessions.ts'
 
 export interface ReviewRecipient {
@@ -37,6 +40,7 @@ export interface ReviewDraft {
 	start?: number
 	end?: number
 	rootId?: string
+	artifactId?: string
 	location: string
 	excerpt?: string
 }
@@ -101,7 +105,12 @@ function threads(rows: ProjectableDiffComment[]): ProjectedDiffThread[] {
 			},
 		}))
 }
-export function createReviews(source: ReviewSource, snapshots: () => Snapshots, notify: (event: unknown) => void) {
+export function createReviews(
+	source: ReviewSource,
+	snapshots: () => Snapshots,
+	notify: (event: unknown) => void,
+	artifacts?: Artifacts,
+) {
 	const active = new Map<string, AbortController>()
 	const mutations = new Map<string, string>()
 	const prepared = new Map<
@@ -133,7 +142,7 @@ export function createReviews(source: ReviewSource, snapshots: () => Snapshots, 
 		)
 	}
 	async function normalized(taskId: string, signal?: AbortSignal) {
-		return threads(await source.list(taskId, signal)).map((thread) => ({
+		const diffThreads = threads(await source.list(taskId, signal)).map((thread) => ({
 			id: thread.root.id,
 			text: thread.root.content_text,
 			resolved: thread.root.is_resolved,
@@ -145,6 +154,8 @@ export function createReviews(source: ReviewSource, snapshots: () => Snapshots, 
 				text: reply.is_deleted ? 'Comment deleted' : reply.content_text,
 			})),
 		}))
+		const artifactThreads = artifacts ? await artifacts.normalized(taskId, signal) : []
+		return [...diffThreads, ...artifactThreads]
 	}
 	return {
 		async freeze(input: unknown): Promise<ReviewDraft> {
@@ -170,12 +181,24 @@ export function createReviews(source: ReviewSource, snapshots: () => Snapshots, 
 			const params = object(input),
 				taskId = text(params.taskId),
 				rootId = text(params.rootId)
+			const artifact =
+				artifacts &&
+				(await artifacts.rows(taskId)).find((row) => row.id === rootId && !row.rootId && !row.deleted)
+			if (artifact)
+				return {
+					id: uuidv7(),
+					taskId,
+					rootId,
+					artifactId: artifact.artifactId,
+					location: `Reply on ${artifact.fileName}`,
+				}
 			if (!(await source.list(taskId)).some((row) => row.id === rootId && row.anchor_json && !row.is_deleted))
 				throw new ProtocolError(-32004, 'Could not find this thread. Refresh comments.')
 			return { id: randomUUID(), taskId, rootId, location: `Reply to ${rootId}` }
 		},
 		async restore(input: unknown) {
 			const draft = object(object(input).draft)
+			if (draft.artifactId && artifacts) return artifacts.restore(draft)
 			await anchor(draft)
 			await snapshots().pin(text(draft.handle), text(draft.id))
 			return snapshots().display(await snapshots().restore(text(draft.handle)), text(draft.id))
@@ -189,13 +212,17 @@ export function createReviews(source: ReviewSource, snapshots: () => Snapshots, 
 				contentText = text(params.text)
 			if (!contentText.trim()) throw new ProtocolError(-32602, 'Enter a comment before saving')
 			if (mutations.has(id)) return { outcome: mutations.get(id), commentId: id }
-			const captured = draft.rootId ? undefined : await anchor(draft)
+			const artifactAnchor = draft.artifactId && artifacts ? await artifacts.validate(draft) : undefined
+			const captured = artifactAnchor || draft.rootId ? undefined : await anchor(draft)
 			if (captured) await snapshots().pin(text(draft.handle), id)
 			if (generation !== epoch) throw new ProtocolError(-32004, 'Reconnect before publishing this draft')
 			if (mutations.has(id)) return { outcome: mutations.get(id), commentId: id }
 			mutations.set(id, 'pending')
 			try {
-				if (draft.rootId) await source.reply({ id, taskId, rootCommentId: text(draft.rootId), contentText })
+				if (artifactAnchor && artifacts)
+					await artifacts.create({ id, artifactId: text(draft.artifactId), contentText, ...artifactAnchor })
+				else if (draft.rootId)
+					await source.reply({ id, taskId, rootCommentId: text(draft.rootId), contentText })
 				else if (captured) await source.create({ id, taskId, contentText, anchor: captured })
 				mutations.set(id, 'saved')
 				return { outcome: 'saved', commentId: id }
@@ -207,6 +234,24 @@ export function createReviews(source: ReviewSource, snapshots: () => Snapshots, 
 		async reconcile(input: unknown) {
 			const params = object(input),
 				draft = object(params.draft)
+			if (draft.artifactId && artifacts) {
+				const row = (await artifacts.rows(text(draft.taskId))).find(
+					(row) => row.id === draft.id && row.artifactId === draft.artifactId,
+				)
+				const expected = draft.rootId ? undefined : await artifacts.restore(draft)
+				const selection = expected && quotedSelection(expected.content, Number(draft.start), Number(draft.end))
+				const matches =
+					row &&
+					row.text === params.text &&
+					(draft.rootId
+						? row.rootId === draft.rootId
+						: !row.rootId &&
+							row.quote === selection?.quote &&
+							row.previous === selection?.previous &&
+							row.next === selection?.next)
+				if (matches) mutations.set(text(draft.id), 'saved')
+				return { outcome: matches ? 'saved' : 'unknown', commentId: draft.id }
+			}
 			const row = (await source.list(text(draft.taskId))).find((row) => row.id === draft.id)
 			const expected = draft.rootId ? undefined : await anchor(draft)
 			const matches =
@@ -261,14 +306,21 @@ export function createReviews(source: ReviewSource, snapshots: () => Snapshots, 
 			if (typeof params.resolved !== 'boolean') throw new ProtocolError(-32602, 'Choose resolve or reopen')
 			const key = `resolve:${commentId}`
 			if (mutations.has(key)) return { outcome: mutations.get(key) }
-			if (!(await source.list(taskId)).some((row) => row.id === commentId && row.anchor_json && !row.is_deleted))
+			const artifact =
+				artifacts &&
+				(await artifacts.rows(taskId)).find((row) => row.id === commentId && !row.rootId && !row.deleted)
+			if (
+				!artifact &&
+				!(await source.list(taskId)).some((row) => row.id === commentId && row.anchor_json && !row.is_deleted)
+			)
 				throw new ProtocolError(-32004, 'Could not find this thread. Refresh comments.')
 			if (generation !== epoch)
 				throw new ProtocolError(-32004, 'Reconnect and inspect this thread before resolving')
 			if (mutations.has(key)) return { outcome: mutations.get(key) }
 			mutations.set(key, 'pending')
 			try {
-				await source.resolve({ commentId, isResolved: params.resolved })
+				if (artifact && artifacts) await artifacts.resolve({ commentId, isResolved: params.resolved })
+				else await source.resolve({ commentId, isResolved: params.resolved })
 				mutations.delete(key)
 				return { outcome: 'saved' }
 			} catch {
@@ -286,7 +338,8 @@ export function createReviews(source: ReviewSource, snapshots: () => Snapshots, 
 			if (!recipient)
 				throw new ProtocolError(-32004, 'No session can receive feedback. Your comments remain saved.')
 			const exported = exportDiffComments(threads(await source.list(taskId)))
-			if (!exported.rootCommentIds.length)
+			const artifactExport = artifacts ? await artifacts.export(taskId) : { text: '', threadIds: [] }
+			if (!exported.rootCommentIds.length && !artifactExport.threadIds.length)
 				throw new ProtocolError(-32004, 'Save an open comment before sending feedback')
 			if (generation !== epoch) throw new ProtocolError(-32004, 'Prepare a new preview after reconnecting')
 			const preparationId = randomUUID()
@@ -299,8 +352,8 @@ export function createReviews(source: ReviewSource, snapshots: () => Snapshots, 
 				preparationId,
 				taskId,
 				recipient: Object.freeze({ id: recipient.id, name: recipient.name }),
-				text: feedback,
-				threadIds: Object.freeze([...exported.rootCommentIds]),
+				text: [feedback, artifactExport.text].filter(Boolean).join('\n\n'),
+				threadIds: Object.freeze([...exported.rootCommentIds, ...artifactExport.threadIds]),
 			})
 			prepared.set(preparationId, { preview, state: 'prepared' })
 			return preview

@@ -1,4 +1,6 @@
 import { approvalSource } from './adapters/approvals.ts'
+import { artifactCommentSource } from './adapters/artifact-comments.ts'
+import { artifactSource } from './adapters/artifacts.ts'
 import { createAuth, cliAuthDeps } from './adapters/auth.ts'
 import { configFrom } from './adapters/config.ts'
 import { reviewSource } from './adapters/diff-comments.ts'
@@ -10,6 +12,7 @@ import { snapshotStore, type Snapshots } from './adapters/snapshots.ts'
 import { taskSource } from './adapters/tasks.ts'
 import { createHandlers } from './handlers.ts'
 import { object, text } from './protocol.ts'
+import type { ArtifactSource, ArtifactCommentSource } from './services/artifacts.ts'
 import type { RequestDetail } from './services/attention.ts'
 import type { DiffSource } from './services/diffs.ts'
 import type { OverviewSource } from './services/overview.ts'
@@ -26,6 +29,8 @@ let tasks: TaskSource
 let diffs: DiffSource
 let snapshots: Snapshots
 let reviews: ReviewSource
+let artifacts: ArtifactSource
+let artifactComments: ArtifactCommentSource
 let attention: RequestDetail[] = []
 const registry = createHandlers(
 	{
@@ -49,6 +54,8 @@ const registry = createHandlers(
 			tasks = taskSource(config, auth.token, identity.accountId)
 			sessions = sessionSource(config, auth.token)
 			reviews = reviewSource(config, auth.token, identity.accountId)
+			artifacts = artifactSource(config, auth.token)
+			artifactComments = artifactCommentSource(config, auth.token)
 			requests = approvalSource(config, auth.token, (id) => attention.find((request) => request.id === id))
 			return identity
 		},
@@ -90,6 +97,17 @@ const registry = createHandlers(
 		},
 		diffs: { follow: (...args) => diffs.follow(...args) },
 		snapshots: () => snapshots,
+		artifacts: {
+			list: (...args) => artifacts.list(...args),
+			content: (...args) => artifacts.content(...args),
+			external: (...args) => artifacts.external(...args),
+			versions: (...args) => artifacts.versions(...args),
+		},
+		artifactComments: {
+			list: (...args) => artifactComments.list(...args),
+			create: (input) => artifactComments.create(input),
+			resolve: (input) => artifactComments.resolve(input),
+		},
 		reviews: {
 			list: (...args) => reviews.list(...args),
 			create: (input) => reviews.create(input),

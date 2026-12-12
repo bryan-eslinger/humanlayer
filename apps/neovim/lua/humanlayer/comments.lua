@@ -70,7 +70,7 @@ function M.edit(metadata, record)
   require('humanlayer.review').bind(buf, metadata.taskId)
   vim.cmd('botright split')
   vim.api.nvim_win_set_buf(0, buf)
-  vim.wo.winbar = 'Comment on captured code | :write publishes; no agent message'
+  vim.wo.winbar = 'Comment on captured content | :write publishes; no agent message'
   if metadata.handle then vim.notify(metadata.location .. '. Captured context is frozen; :HumanLayerCommentContext opens retained code.') end
   return buf
 end
@@ -98,11 +98,12 @@ function M.restore(taskId)
 end
 function M.context(buf)
   local entry = M.entries[buf]
-  if not entry or not entry.draft.review.handle or not ready(entry) then return end
+  if not entry or not (entry.draft.review.handle or entry.draft.review.artifactHandle) or not ready(entry) then return end
   local epoch = require('humanlayer.subscriptions').epoch
   require('humanlayer.bridge').request('review.restore', { draft = entry.draft.review }, function(err, result)
     if err or epoch ~= require('humanlayer.subscriptions').epoch then vim.notify('Could not open retained code. Keep the draft and inspect private snapshot storage.', vim.log.levels.WARN); return end
-    require('humanlayer.diff').retained(result, entry.draft.review.id)
+    if entry.draft.review.artifactId then require('humanlayer.artifacts').retained(result)
+    else require('humanlayer.diff').retained(result, entry.draft.review.id) end
   end)
 end
 vim.api.nvim_create_autocmd('VimLeavePre', { callback = function() for buf in pairs(M.entries) do M.persist(buf) end end })

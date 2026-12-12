@@ -27,7 +27,7 @@ function M.project()
         if M.expanded[task_key] then
           for _, name in ipairs({ 'Sessions', 'Artifacts', 'Changes' }) do
             local child_key = task_key .. ':' .. name
-            row(child_key, '    ' .. (M.expanded[child_key] and 'v ' or '> ') .. name, name == 'Changes' and 'changes' or 'group', task.id)
+            row(child_key, '    ' .. (M.expanded[child_key] and 'v ' or '> ') .. name, name == 'Changes' and 'changes' or (name == 'Artifacts' and 'artifacts' or 'group'), task.id)
             if M.expanded[child_key] then
               if name == 'Sessions' then
                 for _, session in ipairs(entry.sessions) do
@@ -51,6 +51,12 @@ function M.project()
                     row(child_key .. ':empty', '      ' .. (messages[detail.availability] or 'Waiting for captured changes'), 'muted')
                   end
                 end
+              elseif name == 'Artifacts' then
+                local detail = require('humanlayer.store').artifacts[task.id]
+                for _, artifact in ipairs(detail and detail.entities or {}) do
+                  row(child_key .. ':' .. artifact.id, '      ' .. artifact.fileName .. (detail.stale and ' [Stale]' or ''), 'artifact', task.id, artifact)
+                end
+                if not detail or #detail.entities == 0 then row(child_key .. ':empty', '      ' .. (detail and not detail.stale and 'No artifacts' or 'Artifact metadata unavailable or loading'), 'muted') end
               else
                 local unavailable = name == 'Changes' and (require('humanlayer.store').diff_unavailable or {})[task.id]
                 row(child_key .. ':empty', '      ' .. (unavailable or ('Use the HumanLayer app to review ' .. name:lower())), 'muted')
@@ -101,6 +107,11 @@ function M.activate()
   if row.kind == 'attention' then require('humanlayer.needs_you').open()
   elseif row.kind == 'session' then require('humanlayer.views').session(row.id)
   elseif row.kind == 'diff' then require('humanlayer.diff').open(row.id, row.file)
+  elseif row.kind == 'artifact' then require('humanlayer.artifacts').open(row.id, row.file.id)
+  elseif row.kind == 'artifacts' then
+    M.expanded[row.key] = not M.expanded[row.key]
+    if M.expanded[row.key] then require('humanlayer.artifacts').acquire(row.id, 'tree') else require('humanlayer.artifacts').release(row.id, 'tree') end
+    M.render()
   elseif row.kind == 'changes' then
     M.expanded[row.key] = not M.expanded[row.key]
     if M.expanded[row.key] and not (require('humanlayer.store').diff_unavailable or {})[row.id] then require('humanlayer.subscriptions').acquire_diff(row.id)
@@ -129,6 +140,7 @@ function M.open()
       release()
       require('humanlayer.subscriptions').release('tree')
       for id, entry in pairs(require('humanlayer.subscriptions').diffs) do if entry.tree then require('humanlayer.subscriptions').release_diff(id) end end
+      if package.loaded['humanlayer.artifacts'] then for id in pairs(require('humanlayer.artifacts').interests) do require('humanlayer.artifacts').release(id, 'tree') end end
       M.buffer = nil
     end })
     vim.keymap.set('n', '<CR>', M.activate, { buffer = M.buffer, desc = 'Open task or session' })

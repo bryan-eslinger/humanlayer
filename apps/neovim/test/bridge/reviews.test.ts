@@ -141,6 +141,7 @@ test('frozen drafts survive newer baselines, missing streams, bridge/editor rest
 		)
 		const restarted = await f.restart()
 		const restored = await restarted.restore({ draft })
+		assert('oldHash' in restored)
 		assert.equal(await f.snapshots.body(restored.oldHash), 'base\nsecond\n')
 		assert.equal((await restarted.saveComment({ draft, text: 'Exact submitted text' })).outcome, 'saved')
 		assert.equal(f.calls.length, 1)

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import { verifyArtifactReview } from './artifact-review.test.ts'
 import { concurrentDrafts, verifyConversation } from './conversation.test.ts'
 import { verifyLaunch } from './launch.test.ts'
 import { verifyReview } from './review.test.ts'
@@ -62,7 +63,17 @@ try {
 	}
 	const args = ['--headless', '-u', 'NONE', '-i', 'NONE', '-l', join(app, 'test/headless/run.lua')]
 	for (const pass of suite === 'smoke'
-		? ['smoke', 'conversation-restore', 'launch', 'launch-restore', 'diff', 'review', 'review-restore']
+		? [
+				'smoke',
+				'conversation-restore',
+				'launch',
+				'launch-restore',
+				'diff',
+				'review',
+				'review-restore',
+				'artifact',
+				'artifact-restore',
+			]
 		: ['headless']) {
 		const result: SpawnSyncReturns<string> = spawnSync(nvim, args, {
 			cwd: temporary,
@@ -96,6 +107,7 @@ try {
 		verifyConversation(events)
 		verifyLaunch(events)
 		verifyReview(events)
+		await verifyArtifactReview(events, state)
 		assert.equal(events.filter((event) => event === 'diff-open:bodies').length, 5)
 		assert.equal(events.filter((event) => event === 'diff-close:bodies').length, 5)
 		assert.equal(events.filter((event) => event === 'respond:request-1:answer').length, 1)

@@ -1,4 +1,4 @@
-local M = { entities = {}, conversations = {}, diffs = {}, reviews = {}, stale = true, state = 'offline', listeners = {} }
+local M = { entities = {}, conversations = {}, diffs = {}, artifacts = {}, reviews = {}, stale = true, state = 'offline', listeners = {} }
 function M.changed()
   for callback in pairs(M.listeners) do callback() end
 end
@@ -15,6 +15,8 @@ function M.identity(identity)
   if M.context and not vim.deep_equal(M.context, identity) then
     M.entities, M.conversations = {}, {}
     M.reviews = {}
+    M.artifacts = {}
+    if package.loaded['humanlayer.artifacts'] then require('humanlayer.artifacts').reset() end
     if package.loaded['humanlayer.review'] then require('humanlayer.review').disconnected() end
     local diff = package.loaded['humanlayer.diff']
     if diff then diff.reset() end

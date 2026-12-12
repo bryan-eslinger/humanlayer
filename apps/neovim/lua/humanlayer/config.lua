@@ -8,6 +8,8 @@ M.values = {
   environment = vim.env.HUMANLAYER_NVIM_ENVIRONMENT,
   apiOrigin = vim.env.HUMANLAYER_NVIM_API_ORIGIN,
   syncOrigin = vim.env.HUMANLAYER_NVIM_SYNC_ORIGIN,
+  appOrigin = vim.env.HUMANLAYER_NVIM_APP_ORIGIN,
+  externalOpener = {},
 }
 function M.setup(options)
   M.values = vim.tbl_deep_extend('force', M.values, options or {})

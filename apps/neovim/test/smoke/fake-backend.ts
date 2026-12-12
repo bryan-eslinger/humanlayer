@@ -7,6 +7,7 @@ import type { FileRow, BodyRow } from '../../bridge/src/adapters/diff-streams.ts
 import { snapshotStore, type Snapshots } from '../../bridge/src/adapters/snapshots.ts'
 import { createHandlers } from '../../bridge/src/handlers.ts'
 import type { Entity } from '../../bridge/src/protocol.ts'
+import type { ArtifactThread } from '../../bridge/src/services/artifacts.ts'
 import { requestEntities, type RequestDetail } from '../../bridge/src/services/attention.ts'
 import { projectHost } from '../../bridge/src/services/hosts.ts'
 import { serve } from '../../bridge/src/transport.ts'
@@ -49,6 +50,9 @@ const identity = {
 	syncOrigin: 'http://localhost:8888',
 }
 let snapshots: Snapshots
+const artifactFile = join(state, 'artifact-comments.json')
+const artifactRows: ArtifactThread[] = existsSync(artifactFile) ? JSON.parse(readFileSync(artifactFile, 'utf8')) : []
+const persistArtifacts = () => writeFileSync(artifactFile, JSON.stringify(artifactRows))
 const reviewFile = join(state, 'review-comments.json')
 let reviewRows: DiffComment[] = existsSync(reviewFile) ? JSON.parse(readFileSync(reviewFile, 'utf8')) : []
 const persistReview = () =>
@@ -83,8 +87,50 @@ const registry = createHandlers(
 			return identity
 		},
 		snapshots: () => snapshots,
+		artifacts: {
+			list: async (taskId) => [
+				{ id: 'artifact-text', taskId, fileName: 'plan.md', contentType: 'text/markdown' },
+				{ id: 'artifact-visual', taskId, fileName: 'visual; not-a-command.html', contentType: 'text/html' },
+			],
+			content: async (_artifact, version) => {
+				record('artifact-content')
+				return version ? '# Old plan\nArchived context' : '# Plan\nCaptured text\nFinal line'
+			},
+			versions: async () => ({ archived: [{ id: 'archived-artifact', label: 'Version 1' }] }),
+			external: async () => {
+				record('artifact-external')
+				return 'https://viewer.example/artifacts/visual?signature=temporary-secret'
+			},
+		},
+		artifactComments: {
+			list: async () => artifactRows,
+			create: async (input) => {
+				record(`artifact-create:${input.replyToCommentId ? 'reply' : 'root'}`)
+				artifactRows.push({
+					id: input.id,
+					artifactId: input.artifactId,
+					fileName: 'plan.md',
+					rootId: input.replyToCommentId ?? null,
+					text: input.contentText,
+					quote: input.commentedUponBlockText ?? null,
+					previous: input.previousBlockText ?? null,
+					next: input.nextBlockText ?? null,
+					resolved: false,
+					deleted: false,
+					author: 'Reviewer',
+				})
+				persistArtifacts()
+				if (input.contentText === 'artifact-lost-save') process.exit(0)
+			},
+			resolve: async (input) => {
+				record(`artifact-resolve:${input.isResolved}`)
+				const row = artifactRows.find((row) => row.id === input.commentId)
+				if (row) row.resolved = input.isResolved
+				persistArtifacts()
+			},
+		},
 		reviews: {
-			list: async () => reviewRows,
+			list: async (taskId) => reviewRows.filter((row) => row.task_id === taskId),
 			create: async (input) => {
 				record(`review-create:${input.id}`)
 				reviewRows.push({
@@ -131,7 +177,9 @@ const registry = createHandlers(
 				{ id: 'session-1', taskId, name: 'Review recipient', status: 'running', activity: 10, eligible: true },
 			],
 			send: async (input) => {
-				record(`review-send:${input.sessionId}`)
+				record(
+					`${input.text.includes('Artifact feedback') ? 'artifact-send' : 'review-send'}:${input.sessionId}`,
+				)
 				if (input.text.includes('lose-delivery-response')) process.exit(0)
 				return { kind: 'queued' }
 			},

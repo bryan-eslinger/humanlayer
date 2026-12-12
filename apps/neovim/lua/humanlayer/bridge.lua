@@ -88,6 +88,7 @@ start = function()
         elseif method == 'session.event' then require('humanlayer.subscriptions').session_event(params)
         elseif method == 'diff.event' then require('humanlayer.subscriptions').diff_event(params)
         elseif method == 'review.event' then require('humanlayer.review').event(params)
+        elseif method == 'artifact.event' then require('humanlayer.artifacts').event(params)
         elseif method == 'bridge.disconnected' then
           M.failed({ code = params.state == 'auth-required' and -32001 or -32000 })
         end
@@ -110,12 +111,12 @@ start = function()
   M.child = child
   M.instance_id = M.instance_id or require('humanlayer.state_paths').id()
   vim.fn.mkdir(vim.fn.stdpath('state'), 'p')
-  M.request('bridge.initialize', { protocolVersion = 6, pluginVersion = '0.1.0', config = {
+  M.request('bridge.initialize', { protocolVersion = 7, pluginVersion = '0.1.0', config = {
     stateRoot = vim.fn.stdpath('state'), instanceId = M.instance_id,
-    environment = config.environment, apiOrigin = config.apiOrigin, syncOrigin = config.syncOrigin,
+    environment = config.environment, apiOrigin = config.apiOrigin, syncOrigin = config.syncOrigin, appOrigin = config.appOrigin,
   } }, function(err, result)
     if err then M.failed(err); return end
-    if result.protocolVersion ~= 6 then M.failed({ code = -32002 }); return end
+    if result.protocolVersion ~= 7 then M.failed({ code = -32002 }); return end
     if result.state ~= 'ready' then M.failed({ code = -32001 }); return end
     require('humanlayer.store').identity(result.identity)
     require('humanlayer.subscriptions').connected()

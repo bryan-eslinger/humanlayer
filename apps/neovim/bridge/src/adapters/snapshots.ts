@@ -104,6 +104,8 @@ export async function snapshotStore(stateRoot: string, identity: Identity, insta
 	await privateDirectory(displayRoot)
 	const pins = join(root, 'pins')
 	await privateDirectory(pins)
+	const artifacts = join(root, 'artifacts')
+	await privateDirectory(artifacts)
 	const address = (directory: string, id: string) => {
 		if (!/^[a-f0-9]{64}$/.test(id)) throw new Error('Could not read a snapshot reference')
 		return join(directory, id)
@@ -139,6 +141,25 @@ export async function snapshotStore(stateRoot: string, identity: Identity, insta
 		return content
 	}
 	return {
+		async captureArtifact(
+			metadata: { taskId: string; artifactId: string; fileName: string; versionId?: string },
+			content: string,
+		) {
+			const value = { ...metadata, contentHash: await immutable(bodies, content) }
+			return { ...value, handle: await immutable(artifacts, JSON.stringify(value)) }
+		},
+		async restoreArtifact(handle: string) {
+			const content = await readPrivate(address(artifacts, handle))
+			if (hash(content) !== handle) throw new Error('Could not verify captured artifact storage')
+			const value = JSON.parse(content) as {
+				taskId: string
+				artifactId: string
+				fileName: string
+				versionId?: string
+				contentHash: string
+			}
+			return { ...value, handle, content: await body(value.contentHash) }
+		},
 		async pin(handle: string, draftId: string) {
 			// Pins are durable and deliberately not pruned. A missing remote stream is not a release.
 			await atomic(join(pins, hash(draftId)), handle)
