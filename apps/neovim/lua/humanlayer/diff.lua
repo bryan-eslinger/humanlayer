@@ -93,6 +93,10 @@ local function buffer(view, path, side)
   end })
   vim.api.nvim_create_autocmd({ 'FileChangedShellPost', 'TextChanged', 'TextChangedI' }, { buffer = buf, callback = function() M.associate(view, buf, side) end })
   vim.api.nvim_buf_create_user_command(buf, 'HumanLayerDiffRefresh', function() M.refresh(view) end, {})
+  vim.api.nvim_buf_create_user_command(buf, 'HumanLayerComment', function(args) require('humanlayer.comments').open(view, buf, args.line1, args.line2) end, { range = true })
+  vim.keymap.set('n', 'c', function() local line = vim.api.nvim_win_get_cursor(0)[1]; require('humanlayer.comments').open(view, buf, line, line) end, { buffer = buf, desc = 'Comment on captured line' })
+  vim.keymap.set('x', 'c', ":HumanLayerComment<CR>", { buffer = buf, desc = 'Comment on captured selection' })
+  require('humanlayer.review').bind(buf, view.taskId)
   vim.api.nvim_create_autocmd({ 'BufWriteCmd', 'FileWriteCmd', 'FileAppendCmd' }, { buffer = buf, callback = function()
     error('Captured review copies cannot be written. Save local edits elsewhere before refreshing.')
   end })
@@ -198,5 +202,12 @@ function M.reset()
     M.invalidate(view.taskId)
   end
   M.views = {}
+end
+function M.retained(comparison, id)
+  local view = { id = 'retained:' .. id, taskId = comparison.taskId, path = comparison.path, previous_path = comparison.prevPath or comparison.path, history = { comparison }, displayed = comparison.handle, historical = true, status = 'Historical captured code; not a current remote comparison' }
+  view.buffers = { buffer(view, comparison.oldPath, 'old'), buffer(view, comparison.newPath, 'new') }
+  M.associate(view, view.buffers[1], 'old'); M.associate(view, view.buffers[2], 'new')
+  open_windows(view)
+  return view
 end
 return M

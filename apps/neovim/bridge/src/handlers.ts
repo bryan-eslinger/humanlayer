@@ -3,6 +3,7 @@ import { PROTOCOL_VERSION, VERSION, ProtocolError, object, type Identity, type O
 import { createDiffs, type DiffSource } from './services/diffs.ts'
 import { createOverview, type OverviewSource } from './services/overview.ts'
 import { createRequests, type RequestSource } from './services/requests.ts'
+import { createReviews, type ReviewSource } from './services/reviews.ts'
 import { createSessions, type SessionSource } from './services/sessions.ts'
 import { createTasks, type TaskSource } from './services/tasks.ts'
 
@@ -14,11 +15,21 @@ export interface Backend {
 	tasks?: TaskSource
 	diffs?: DiffSource
 	snapshots?: () => Snapshots
+	reviews?: ReviewSource
 }
 
 export function createHandlers(backend: Backend, notify: (method: string, params: unknown) => void) {
 	let ready = false
 	let accountId = ''
+	const reviews =
+		backend.reviews &&
+		backend.snapshots &&
+		createReviews(backend.reviews, backend.snapshots, (event) => notify('review.event', event))
+	const requireReviews = () => {
+		requireReady()
+		if (!reviews) throw new ProtocolError(-32603, 'Could not open comments. Rebuild the bridge.')
+		return reviews
+	}
 	const diffs =
 		backend.diffs &&
 		backend.snapshots &&
@@ -42,6 +53,7 @@ export function createHandlers(backend: Backend, notify: (method: string, params
 			(event) => notify('session.event', event),
 			(error) => {
 				ready = false
+				reviews?.clear()
 				tasks?.clear()
 				diffs?.closeAll()
 				overview.close()
@@ -56,6 +68,7 @@ export function createHandlers(backend: Backend, notify: (method: string, params
 		(event: OverviewEvent) => notify('overview.event', event),
 		(error) => {
 			ready = false
+			reviews?.clear()
 			tasks?.clear()
 			diffs?.closeAll()
 			overview.close()
@@ -90,6 +103,7 @@ export function createHandlers(backend: Backend, notify: (method: string, params
 				sessions?.closeAll()
 				tasks?.clear()
 				diffs?.closeAll()
+				reviews?.clear()
 				ready = false
 				try {
 					const identity = await backend.initialize(params.config)
@@ -113,6 +127,16 @@ export function createHandlers(backend: Backend, notify: (method: string, params
 			},
 			'session.open': (input: unknown) => requireSessions().open(input),
 			'diff.subscribe': (input: unknown) => requireDiffs().subscribe(input),
+			'review.freeze': (input: unknown) => requireReviews().freeze(input),
+			'review.beginReply': (input: unknown) => requireReviews().beginReply(input),
+			'review.restore': (input: unknown) => requireReviews().restore(input),
+			'review.saveComment': (input: unknown) => requireReviews().saveComment(input),
+			'review.reconcile': (input: unknown) => requireReviews().reconcile(input),
+			'review.subscribe': (input: unknown) => requireReviews().subscribe(input),
+			'review.close': (input: unknown) => requireReviews().close(input),
+			'review.resolve': (input: unknown) => requireReviews().resolve(input),
+			'review.prepareDelivery': (input: unknown) => requireReviews().prepareDelivery(input),
+			'review.sendPrepared': (input: unknown) => requireReviews().sendPrepared(input),
 			'diff.open': (input: unknown) => requireDiffs().open(input),
 			'diff.display': (input: unknown) => requireDiffs().display(input),
 			'diff.closeView': (input: unknown) => requireDiffs().closeView(input),
@@ -140,6 +164,7 @@ export function createHandlers(backend: Backend, notify: (method: string, params
 			},
 			'bridge.shutdown': () => {
 				ready = false
+				reviews?.clear()
 				tasks?.clear()
 				diffs?.closeAll()
 				overview.close()
@@ -149,6 +174,7 @@ export function createHandlers(backend: Backend, notify: (method: string, params
 		},
 		close: () => {
 			ready = false
+			reviews?.clear()
 			tasks?.clear()
 			diffs?.closeAll()
 			overview.close()

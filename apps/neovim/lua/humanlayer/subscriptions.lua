@@ -33,9 +33,11 @@ function M.connected()
   M.subscribe()
   for id in pairs(M.sessions) do M.subscribe_session(id) end
   for id in pairs(M.diffs) do M.subscribe_diff(id) end
+  if package.loaded['humanlayer.review'] then require('humanlayer.review').connected() end
 end
 function M.disconnected()
   M.epoch = M.epoch + 1
+  if package.loaded['humanlayer.review'] then require('humanlayer.review').disconnected() end
   local launcher = package.loaded['humanlayer.launcher']
   if launcher then launcher.disconnected() end
   local diff = package.loaded['humanlayer.diff']

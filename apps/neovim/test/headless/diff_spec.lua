@@ -11,6 +11,7 @@ package.loaded['humanlayer.bridge'] = {
       if defer_callback == true then defer_callback = function() callback(nil, staged) end
       else callback(nil, staged) end
     elseif method == 'diff.subscribe' then callback(nil, { subscriptionId = 'diff-sub', generation = 'diff-generation' })
+    elseif method == 'review.freeze' then callback({ code = -32004 })
     else callback(nil, {}) end
   end,
 }
@@ -65,6 +66,8 @@ diff.update({ viewId = view.id, availability = 'ready', comparison = third })
 local declined = vim.wait(2000, function() return prompts >= 2 end)
 assert(declined, 'Autoread disabled uses normal external-change handling: ' .. vim.inspect({ prompts = prompts, global = vim.go.autoread, old_ar = vim.api.nvim_get_option_value('autoread', { buf = view.buffers[1] }), new_ar = vim.api.nvim_get_option_value('autoread', { buf = view.buffers[2] }), displayed = view.displayed, loaded = diff.loaded(view) }))
 assert(diff.loaded(view).handle == second.handle, 'Waiting-for-reload buffers cannot acquire the latest comparison')
+require('humanlayer.comments').open(view, view.buffers[2], 1, 1)
+assert(calls[#calls].method == 'review.freeze' and calls[#calls].params.handle == second.handle, 'A comment on deferred reload freezes loaded bytes, not the newest stream row')
 vim.api.nvim_exec_autocmds('FileChangedShellPost', { buffer = view.buffers[1] })
 assert(vim.b[view.buffers[1]].humanlayer_comparison.handle == second.handle)
 vim.api.nvim_del_autocmd(decline)

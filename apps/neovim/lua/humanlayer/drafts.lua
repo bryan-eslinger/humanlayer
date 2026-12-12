@@ -25,7 +25,7 @@ function M.list(context, session)
   for _, record in pairs(records) do if record.parent and records[record.parent] then parents[record.parent] = true end end
   local heads = {}
   for id, record in pairs(records) do
-    if not parents[id] and (record.text ~= '' or record.submitted) then table.insert(heads, record) end
+    if not parents[id] and (record.text ~= '' or record.submitted or (record.review and record.outcome ~= 'saved')) then table.insert(heads, record) end
   end
   table.sort(heads, function(a, b) if a.time ~= b.time then return a.time > b.time end return a.id > b.id end)
   return heads
@@ -33,17 +33,17 @@ end
 function M.new(context, session, record)
   return { context = vim.deepcopy(context), session = session, parent = record and record.id,
     draftId = record and record.draftId or paths.id(), text = record and record.text or '',
-    outcome = record and record.outcome, submitted = record and record.submitted }
+    outcome = record and record.outcome, submitted = record and record.submitted, review = record and record.review }
 end
 function M.save(draft)
-  local signature = vim.json.encode({ draft.text, draft.outcome or '', draft.submitted or '' })
+  local signature = vim.json.encode({ draft.text, draft.outcome or '', draft.submitted or '', draft.review or {} })
   if draft.saved_signature == signature then return true end
   local temporary, fd
   local ok, err = pcall(function()
     local root = paths.drafts(draft.context, draft.session)
     local id = paths.id()
     local record = { version = 1, id = id, draftId = draft.draftId, parent = draft.parent,
-      text = draft.text, outcome = draft.outcome, submitted = draft.submitted, time = os.time() * 1000 + (vim.uv.hrtime() % 1000) }
+      text = draft.text, outcome = draft.outcome, submitted = draft.submitted, review = draft.review, time = os.time() * 1000 + (vim.uv.hrtime() % 1000) }
     local data = vim.json.encode(record)
     temporary = root .. '/' .. id .. '.tmp'
     fd = assert(vim.uv.fs_open(temporary, 'wx', 384))

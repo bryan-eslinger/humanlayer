@@ -1,6 +1,7 @@
 import { approvalSource } from './adapters/approvals.ts'
 import { createAuth, cliAuthDeps } from './adapters/auth.ts'
 import { configFrom } from './adapters/config.ts'
+import { reviewSource } from './adapters/diff-comments.ts'
 import { diffSource } from './adapters/diff-streams.ts'
 import { hostSource } from './adapters/hosts.ts'
 import { overviewSource } from './adapters/overview.ts'
@@ -13,6 +14,7 @@ import type { RequestDetail } from './services/attention.ts'
 import type { DiffSource } from './services/diffs.ts'
 import type { OverviewSource } from './services/overview.ts'
 import type { RequestSource } from './services/requests.ts'
+import type { ReviewSource } from './services/reviews.ts'
 import type { SessionSource } from './services/sessions.ts'
 import type { TaskSource } from './services/tasks.ts'
 import { serve } from './transport.ts'
@@ -23,6 +25,7 @@ let requests: RequestSource | undefined
 let tasks: TaskSource
 let diffs: DiffSource
 let snapshots: Snapshots
+let reviews: ReviewSource
 let attention: RequestDetail[] = []
 const registry = createHandlers(
 	{
@@ -45,6 +48,7 @@ const registry = createHandlers(
 			)
 			tasks = taskSource(config, auth.token, identity.accountId)
 			sessions = sessionSource(config, auth.token)
+			reviews = reviewSource(config, auth.token, identity.accountId)
 			requests = approvalSource(config, auth.token, (id) => attention.find((request) => request.id === id))
 			return identity
 		},
@@ -86,6 +90,14 @@ const registry = createHandlers(
 		},
 		diffs: { follow: (...args) => diffs.follow(...args) },
 		snapshots: () => snapshots,
+		reviews: {
+			list: (...args) => reviews.list(...args),
+			create: (input) => reviews.create(input),
+			reply: (input) => reviews.reply(input),
+			resolve: (input) => reviews.resolve(input),
+			recipients: (id) => reviews.recipients(id),
+			send: (input) => reviews.send(input),
+		},
 	},
 	(method, params) => server.notify(method, params),
 )

@@ -102,6 +102,8 @@ export async function snapshotStore(stateRoot: string, identity: Identity, insta
 	for (const directory of [bodies, comparisons, displays]) await privateDirectory(directory)
 	const displayRoot = join(displays, hash(instance))
 	await privateDirectory(displayRoot)
+	const pins = join(root, 'pins')
+	await privateDirectory(pins)
 	const address = (directory: string, id: string) => {
 		if (!/^[a-f0-9]{64}$/.test(id)) throw new Error('Could not read a snapshot reference')
 		return join(directory, id)
@@ -137,6 +139,10 @@ export async function snapshotStore(stateRoot: string, identity: Identity, insta
 		return content
 	}
 	return {
+		async pin(handle: string, draftId: string) {
+			// Pins are durable and deliberately not pruned. A missing remote stream is not a release.
+			await atomic(join(pins, hash(draftId)), handle)
+		},
 		async capture(
 			metadata: Omit<Comparison, 'handle' | 'oldHash' | 'newHash'>,
 			oldBody: string,

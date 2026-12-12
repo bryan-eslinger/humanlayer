@@ -2,6 +2,7 @@ import { appendFileSync, existsSync, readFileSync, unlinkSync, writeFileSync } f
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
+import type { DiffComment } from '../../../../packages/db/src/tables/diff-comments.ts'
 import type { FileRow, BodyRow } from '../../bridge/src/adapters/diff-streams.ts'
 import { snapshotStore, type Snapshots } from '../../bridge/src/adapters/snapshots.ts'
 import { createHandlers } from '../../bridge/src/handlers.ts'
@@ -48,6 +49,13 @@ const identity = {
 	syncOrigin: 'http://localhost:8888',
 }
 let snapshots: Snapshots
+const reviewFile = join(state, 'review-comments.json')
+let reviewRows: DiffComment[] = existsSync(reviewFile) ? JSON.parse(readFileSync(reviewFile, 'utf8')) : []
+const persistReview = () =>
+	writeFileSync(
+		reviewFile,
+		JSON.stringify(reviewRows, (_key, value) => (typeof value === 'bigint' ? String(value) : value)),
+	)
 tasks.create = async (input) => {
 	acceptLaunch(input.taskId, input.firstSession.id as string, input.name, input.projectId)
 	return {
@@ -75,6 +83,59 @@ const registry = createHandlers(
 			return identity
 		},
 		snapshots: () => snapshots,
+		reviews: {
+			list: async () => reviewRows,
+			create: async (input) => {
+				record(`review-create:${input.id}`)
+				reviewRows.push({
+					id: input.id,
+					task_id: input.taskId,
+					organization_id: 'test-org',
+					resource_owner_user_id: 'test-user',
+					created_by_user_id: 'test-user',
+					reply_to_comment_id: null,
+					created_at: 1n,
+					updated_at: 1n,
+					content_text: input.contentText,
+					content_json: null,
+					anchor_json: input.anchor,
+					is_resolved: false,
+					resolved_by_user_id: null,
+					is_deleted: false,
+					created_by_agent: false,
+				})
+				persistReview()
+				if (input.contentText === 'lose-save-response') process.exit(0)
+			},
+			reply: async (input) => {
+				record('review-reply')
+				const root = reviewRows.find((row) => row.id === input.rootCommentId)
+				if (!root) throw new Error('Missing root')
+				reviewRows.push({
+					...root,
+					id: input.id,
+					reply_to_comment_id: input.rootCommentId,
+					anchor_json: null,
+					content_text: input.contentText,
+				})
+				persistReview()
+			},
+			resolve: async (input) => {
+				record(`review-resolve:${input.isResolved}`)
+				reviewRows = reviewRows.map((row) =>
+					row.id === input.commentId ? { ...row, is_resolved: input.isResolved } : row,
+				)
+				persistReview()
+			},
+			recipients: async (taskId) => [
+				{ id: 'session-1', taskId, name: 'Review recipient', status: 'running', activity: 10, eligible: true },
+			],
+			send: async (input) => {
+				record(`review-send:${input.sessionId}`)
+				if (input.text.includes('lose-delivery-response')) process.exit(0)
+				return { kind: 'queued' }
+			},
+		},
 		diffs: {
 			async follow(_taskId, bodies, signal, publish) {
 				record(`diff-open:${bodies ? 'bodies' : 'files'}`)

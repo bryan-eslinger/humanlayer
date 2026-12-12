@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url'
 
 import { concurrentDrafts, verifyConversation } from './conversation.test.ts'
 import { verifyLaunch } from './launch.test.ts'
+import { verifyReview } from './review.test.ts'
 
 const suite = process.argv[2]
 assert(['headless', 'smoke'].includes(suite), 'Choose headless or smoke')
@@ -61,7 +62,7 @@ try {
 	}
 	const args = ['--headless', '-u', 'NONE', '-i', 'NONE', '-l', join(app, 'test/headless/run.lua')]
 	for (const pass of suite === 'smoke'
-		? ['smoke', 'conversation-restore', 'launch', 'launch-restore', 'diff']
+		? ['smoke', 'conversation-restore', 'launch', 'launch-restore', 'diff', 'review', 'review-restore']
 		: ['headless']) {
 		const result: SpawnSyncReturns<string> = spawnSync(nvim, args, {
 			cwd: temporary,
@@ -94,8 +95,9 @@ try {
 		assert(events.filter((event) => event.startsWith('start:')).length >= 3)
 		verifyConversation(events)
 		verifyLaunch(events)
-		assert.equal(events.filter((event) => event === 'diff-open:bodies').length, 2)
-		assert.equal(events.filter((event) => event === 'diff-close:bodies').length, 2)
+		verifyReview(events)
+		assert.equal(events.filter((event) => event === 'diff-open:bodies').length, 5)
+		assert.equal(events.filter((event) => event === 'diff-close:bodies').length, 5)
 		assert.equal(events.filter((event) => event === 'respond:request-1:answer').length, 1)
 		assert.equal(
 			events.filter((event) => event === 'respond:request-lost:answer').length,

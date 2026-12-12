@@ -18,6 +18,10 @@ local function run()
     dofile(assert(vim.env.HUMANLAYER_TEST_SPEC) .. '/concurrent_drafts_spec.lua')
   elseif vim.env.HUMANLAYER_TEST_SUITE == 'diff' then
     dofile(assert(vim.env.HUMANLAYER_TEST_SPEC) .. '/diff_smoke_spec.lua')
+  elseif vim.env.HUMANLAYER_TEST_SUITE == 'review' then
+    dofile(assert(vim.env.HUMANLAYER_TEST_SPEC) .. '/review_smoke_spec.lua')
+  elseif vim.env.HUMANLAYER_TEST_SUITE == 'review-restore' then
+    dofile(assert(vim.env.HUMANLAYER_TEST_SPEC) .. '/review_restore_spec.lua')
   else
     dofile(assert(vim.env.HUMANLAYER_TEST_SPEC) .. '/overview_spec.lua')
     dofile(assert(vim.env.HUMANLAYER_TEST_SPEC) .. '/drafts_spec.lua')
@@ -25,6 +29,7 @@ local function run()
     dofile(assert(vim.env.HUMANLAYER_TEST_SPEC) .. '/attention_spec.lua')
     dofile(assert(vim.env.HUMANLAYER_TEST_SPEC) .. '/management_spec.lua')
     dofile(assert(vim.env.HUMANLAYER_TEST_SPEC) .. '/diff_spec.lua')
+    dofile(assert(vim.env.HUMANLAYER_TEST_SPEC) .. '/comments_spec.lua')
   end
 end
 local ok, err = xpcall(run, debug.traceback)
