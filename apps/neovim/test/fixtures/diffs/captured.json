@@ -1,0 +1,38 @@
+{
+	"file": {
+		"id": "task:repo:src/new.lua",
+		"taskId": "task",
+		"repoId": "repo",
+		"sessionId": "session",
+		"path": "src/new.lua",
+		"prevPath": "src/old.lua",
+		"changeType": "renamed",
+		"additions": 1,
+		"deletions": 1,
+		"binary": false,
+		"generated": false,
+		"versionId": "repo:src/old.lua:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+		"updatedAt": "2026-12-12T00:00:00Z"
+	},
+	"baseline": {
+		"id": "repo:src/old.lua",
+		"fileKey": "repo:src/old.lua",
+		"taskId": "task",
+		"repoId": "repo",
+		"path": "src/old.lua",
+		"content": "local old = true\r\n",
+		"byteLength": 18,
+		"updatedAt": "2026-12-12T00:00:00Z"
+	},
+	"version": {
+		"id": "repo:src/old.lua:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+		"blobId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+		"fileKey": "repo:src/old.lua",
+		"taskId": "task",
+		"repoId": "repo",
+		"path": "src/new.lua",
+		"content": "local new = true\n",
+		"byteLength": 17,
+		"updatedAt": "2026-12-12T00:00:00Z"
+	}
+}

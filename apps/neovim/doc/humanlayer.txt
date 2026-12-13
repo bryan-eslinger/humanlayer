@@ -1,0 +1,216 @@
+*humanlayer.txt*  HumanLayer tasks, conversations, and review in Neovim
+
+CONTENTS                                              *humanlayer*
+
+  Setup and updates         |humanlayer-setup|
+  Navigation and actions    |humanlayer-commands|
+  Prompts and recovery      |humanlayer-drafts|
+  Captured review           |humanlayer-review|
+  Project orchestrators     |humanlayer-orchestrator|
+  Private state and testing |humanlayer-state|
+
+SETUP AND UPDATES                                      *humanlayer-setup*
+
+Requires Node 24+, Neovim 0.10+, Telescope, and plenary.nvim. Automated coverage
+uses Neovim 0.11.5. Build from the HumanLayer repository root: >
+  bun install --frozen-lockfile
+  bun --bun run --cwd apps/neovim build
+<
+Load apps/neovim as a local plugin or add its absolute path to 'runtimepath'
+before setup. Source plugin/humanlayer.lua if adding it after startup. A copied
+installation needs lua/, plugin/, doc/, and dist/bridge.js together. Never
+install dist/test-bridge.js. Generate native help tags with :helptags {doc-path}.
+
+No dependencies or editor configuration are installed automatically. Example
+setup, using the exact environment and endpoints for your existing CLI login: >lua
+  require('humanlayer').setup({
+    environment = 'dev',
+    apiOrigin = 'https://api.YOUR-STACK.localhost',
+    syncOrigin = 'https://sync.YOUR-STACK.localhost',
+    mappings = {
+      tasks = '<leader>st', hosts = '<leader>sh', restart = '<leader>hr',
+    },
+  })
+<
+These are placeholders, not default endpoints. Environment variables:
+HUMANLAYER_NVIM_ENVIRONMENT, HUMANLAYER_NVIM_API_ORIGIN,
+HUMANLAYER_NVIM_SYNC_ORIGIN, and optional HUMANLAYER_NVIM_APP_ORIGIN.
+Use the CLI's matching environment option to log in. Tokens stay in TypeScript.
+No global mappings are installed unless explicitly configured.
+
+Lua and bridge require exact protocol 8. After updating, rebuild/copy both,
+save editor work, fully quit Neovim, and relaunch your normal configuration.
+:HumanLayer restart replaces only the bridge; it does not reload cached Lua.
+
+NAVIGATION AND ACTIONS                                 *humanlayer-commands*
+
+:HumanLayer open          Project-grouped persistent tree
+:HumanLayer toggle        Hide/show the tree
+:HumanLayer tasks         Telescope task spotlight
+:HumanLayer hosts         Telescope host spotlight and placement summaries
+:HumanLayer needs_you     Unread, pending approvals, and failed/stalled sessions
+:HumanLayer create        Choose a host, then use its create action
+:HumanLayer archived      Explicitly unarchive an owned task
+:HumanLayer review        Choose a task's shared review threads
+:HumanLayer orchestrator  Choose a project's locally associated session
+:HumanLayer restart       Stop the old bridge, start one new child, restore reads
+
+Public Lua actions use these same names: require('humanlayer').tasks(), etc.
+Enter expands tree groups or opens their session/artifact/diff/project action.
+Tasks have sibling Sessions, Artifacts, and Changes. Worker tasks use this same
+overview, not a second orchestrator-specific task list. Hidden buffers retain
+detail interests; wipe the final associated buffers to release them.
+
+In transcripts, c opens the composer, r / :HumanLayerRequests inspects pending
+requests, and Enter expands tool details. Request :HumanLayerRespond actions
+show a preview and require explicit confirmation. Denial/question feedback uses
+a separate editor; it is memory-only across full editor exit. Unknown request
+responses are not retried. Viewing clears unread only, never approvals.
+
+Host c / :HumanLayerCreate carries the chosen host into ordinary launch.
+Inspect sampled telemetry age and partial active-session labels; missing data
+is not zero. Choose project repositories or an absolute existing host directory,
+an existing preset or Freeform, agent/model, and permissions. Write the launch
+prompt, then :HumanLayerCreate or :write for a frozen preview. Only Create task
+dispatches. Repository sources must already be configured. Presets/setup can
+run tools as disclosed. Launch text/IDs remain memory-only; keep the editor
+open after unknown creation and use :HumanLayerReconcile for read-only lookup.
+No automatic creation retry occurs, even after an unconfirmed lookup.
+
+Tree/transcript m / :HumanLayerTaskActions offers eligible rename, archive,
+or interruption. Archive explicitly chooses task-only or all-session cascade,
+can interrupt sessions, and deletes backend diff streams. Unarchive does not
+restore those streams. Retained reviews become historical, never remote files.
+
+PROMPTS AND RECOVERY                                   *humanlayer-drafts*
+
+The transcript is read-only; the composer is separate Markdown. Persisted events
+refresh once per second, not token-by-token streaming. Updates never edit your
+composer or its undo history. Composer commands:
+
+:write                        Save locally; no send
+:close                        Hide without discarding
+:HumanLayerTranscript         Return to the transcript
+:HumanLayerSend               Normal send; queues while busy (normal Ctrl-S)
+:HumanLayerInterruptAndSend    Explicit interruption (normal <localleader>i)
+
+Terminal flow control may capture Ctrl-S; use the command instead. Drafts
+autosave and restore after bridge/editor restart without sending. Concurrent
+revisions are preserved and a chooser exposes divergent drafts. Failed local
+save blocks sending. Keep the editor open until storage works again.
+
+Lost responses/timeouts have unknown outcomes. Exact submitted text remains;
+check the conversation AND queued messages before explicitly confirming Send
+again. Never infer absence from a lost response. Newer edits survive earlier
+success. Recovery restores reads, not uncertain mutations. Five bounded bridge
+restart attempts stop on login/config/protocol errors; fix and restart manually.
+
+CAPTURED REVIEW                                        *humanlayer-review*
+
+Changes metadata loads on expansion. Enter on a text file opens native diff
+windows in a separate tab: captured base left, captured task version right.
+Use ordinary search, ]c / [c, window motions, and :tabclose. These are private
+local review copies, NOT remote file editing. Binary/omitted/legacy/missing
+bodies have explicit unavailable states, not fabricated empty comparisons.
+Per-file captures are not an atomic whole-task revision.
+
+Clean updates use :checktime without changing 'autoread' or forcing edit!.
+Declined reloads retain their old anchors. Modified/modifiable buffers defer
+replacement. Preserve local edits separately, restore nomodifiable on both
+sides, then :HumanLayerDiffRefresh. Wiping both sides releases body interests.
+
+Normal c, visual c, or :3,6HumanLayerComment freezes loaded side/range/context
+before editing. :HumanLayerCommentContext reopens retained code/text. In the
+comment editor, :write publishes one shared open thread, never an instruction.
+:HumanLayerCommentReconcile reads a fixed ID after an unknown save; no replay.
+:HumanLayerReviewDrafts restores persistent comment/reply drafts in bound views.
+
+:HumanLayerReview opens task threads. On a header, use :HumanLayerThreadReply,
+:HumanLayerThreadResolve, or :HumanLayerThreadReopen. Replies publish with write.
+Resolve only after verification; sending is not resolution.
+
+:HumanLayerReviewSend prepares exact feedback, IDs, and the last-active eligible
+recipient. :HumanLayerReviewConfirm in that read-only preview sends once,
+normally queueing while busy; close to cancel. Later activity does not change
+its text or recipient. Eligibility loss expires it rather than switching.
+Restarts expire preparations. Inspect conversation/queue after unknown delivery
+before explicitly preparing another batch; open threads can be included again.
+
+Artifacts metadata loads on expansion. Text opens as captured source; comments
+use quoted context, NOT invented web block/line fingerprints. Duplicate/missing
+matches are ambiguous/outdated. :HumanLayerArtifactMatches checks a capture;
+:HumanLayerArtifactRefresh opens new latest text without overwriting old text;
+:HumanLayerArtifactVersions chooses actual archived versions. The same comment,
+reply, delivery, and separate resolution paths apply to artifact and diff threads.
+
+Visual artifacts require confirmation in an external viewer. Configure appOrigin
+for authenticated cloud links (required for inline HTML without a download),
+or use freshly retrieved presigned download links. :HumanLayerArtifactExternal
+also opens text externally. externalOpener is an argv array such as
+{ 'firefox', '--new-window' }; default open on macOS, xdg-open elsewhere.
+No public shares, shell strings, bearer tokens to openers, or HTML execution
+inside Neovim. Signed links are not persisted; the viewer may need its own login.
+Global comment-only metadata sync is unavailable; Needs you does not claim
+complete comment attention across unopened tasks.
+
+PROJECT ORCHESTRATORS                                  *humanlayer-orchestrator*
+
+Enter on a project's Project orchestrator row or :HumanLayer orchestrator.
+Select or replace session explicitly associates an active same-project session
+you can prompt. Selection/opening validates membership/access and opens the
+ordinary conversation; it NEVER silently sends. No names or hosts discover
+associations. Stale/archived/deleted/conflicting associations offer replacement
+or clearing, not automatic recreation. Clearing does not archive or stop work.
+
+Create freeform session uses the ordinary host/project launcher, Freeform only,
+with a visible harmless waiting prompt. Confirm its normal launch preview.
+After confirmed creation/reconciliation, association is validated and starter
+instructions open in a SEPARATE preview. Nothing initializes without your send.
+If workspace setup/session startup makes it unavailable, wait, then select that
+same existing session and preview instructions. Do not create another task to
+retry initialization. Nothing polls initialization or automatically recreates it.
+
+Choose Preview starter instructions to stage persistent editable composer text.
+Existing ordinary drafts are never overwritten. Save edits with write, then
+prepare a new preview. :HumanLayerOrchestratorConfirm in the starter preview
+sends normally once. Close to cancel. Changed drafts/bridge restart expire old
+previews. :HumanLayerSend in the composer is also an explicit ordinary send.
+Unknown initialization retains text and requires inspecting conversation/queue
+before confirmed resend. Reopening/restarting never initializes automatically.
+
+The starter asks an ordinary HumanLayer-tracked agent to check tools/login,
+clarify goals, coordinate authorized workers, seek explicit user acceptance,
+preserve discussion/provenance, and report blocked code/context transfer.
+No backend dependency gates, guaranteed unpublished-code transfer, dedicated-host
+enforcement, automatic tool installation, new permissions, /goal, or independent
+agent process is provided. Subsequent work uses ordinary conversation/review.
+
+PRIVATE STATE AND TESTING                              *humanlayer-state*
+
+State lives outside projects under stdpath('state')/humanlayer, scoped by
+environment, API/sync origins, account, and organization. Drafts and project-ID
+associations use immutable revision files. Snapshot bodies/manifests/pins retain
+captured review context; mutable displays are isolated per editor instance.
+Directories are 0700; files are 0600. Review/composer buffers disable swap and
+persistent undo; captures also disable modelines and alternate writes.
+
+There is no pruning/cleanup command. State can contain sensitive source and
+instructions. Before intentional removal, reconcile unknown mutations, preserve
+needed text/context, finish/export drafts, fully stop ALL editors using it, and
+securely back it up. Snapshot deletion can permanently break historical drafts;
+partial revision deletion can resurrect older branches. Discard a whole chosen
+identity directory only when intentionally losing its local state. No automatic
+cleanup or public installer is provided.
+
+See apps/neovim/README.md for exact test commands. Ordinary tests require
+HUMANLAYER_TEST_TELESCOPE and HUMANLAYER_TEST_PLENARY, with optional
+HUMANLAYER_TEST_NODE / HUMANLAYER_TEST_NVIM. They use isolated state and fakes,
+including real Node/headless Neovim from an installation outside the checkout.
+test:live is separate, opt-in, and refuses unverified/nonlocal devstacks. Follow
+the repository test-it-locally workflow and README disposable-fixture setup.
+Agent permission/timing/service failures are failures, not skipped successes.
+Failed live runs retain private temporary evidence/drafts at the reported path.
+Reconcile unknown mutations before deleting it or rerunning; never share its
+contents. Successful runs remove local temporary state, never remote fixtures.
+
+ vim:tw=78:ts=8:noet:ft=help:norl:

@@ -1,0 +1,20 @@
+{
+	"subscriptionId": "overview-1",
+	"generation": "generation-1",
+	"seq": 1,
+	"kind": "snapshot",
+	"entities": [
+		{ "kind": "project", "id": "p1", "name": "Editor" },
+		{ "kind": "project", "id": "p2", "name": "API" },
+		{ "kind": "task", "id": "t1", "name": "Task 1", "projectId": "p1" },
+		{ "kind": "task", "id": "t2", "name": "Task 2", "projectId": "p1" },
+		{ "kind": "task", "id": "t3", "name": "Task 3", "projectId": "p1" },
+		{ "kind": "task", "id": "t4", "name": "Task 4", "projectId": "p1" },
+		{ "kind": "task", "id": "t5", "name": "Task 5", "projectId": "p1" },
+		{ "kind": "task", "id": "t6", "name": "Task 6", "projectId": "p1" },
+		{ "kind": "task", "id": "t7", "name": "Task 7", "projectId": "p2" },
+		{ "kind": "task", "id": "t8", "name": "Task 8", "projectId": null },
+		{ "kind": "session", "id": "s1", "taskId": "t1", "name": "Plan", "status": "Idle", "hostId": "host1" },
+		{ "kind": "session", "id": "s2", "taskId": "t1", "name": "Implement", "status": "Running", "hostId": "host2" }
+	]
+}

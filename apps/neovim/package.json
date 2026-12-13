@@ -1,0 +1,31 @@
+{
+	"name": "@humanlayer/neovim",
+	"version": "0.1.0",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"build": "bun build.ts",
+		"typecheck": "tsc --noEmit",
+		"test:bridge": "bun test/run-node.ts --test test/bridge/*.test.ts",
+		"test:headless": "bun test/run-node.ts test/smoke/run.ts headless",
+		"test:smoke": "bun test/run-node.ts test/smoke/run.ts smoke",
+		"test:live": "bun test/run-node.ts test/live/acceptance.ts",
+		"test": "bun run build && bun run test:bridge && bun run test:headless && bun run test:smoke"
+	},
+	"dependencies": {
+		"@durable-streams/client": "0.2.7",
+		"@humanlayer/riptide-api-contract": "workspace:*",
+		"@humanlayer/streams": "workspace:*",
+		"@orpc/client": "catalog:",
+		"@orpc/openapi-client": "catalog:",
+		"uuidv7": "1.2.1"
+	},
+	"devDependencies": {
+		"@types/bun": "catalog:",
+		"@types/node": "catalog:",
+		"typescript": "catalog:"
+	},
+	"engines": {
+		"node": ">=24"
+	}
+}

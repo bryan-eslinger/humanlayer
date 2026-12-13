@@ -1,0 +1,12 @@
+{
+  "sessionId": "s1",
+  "subscriptionId": "conversation-test",
+  "generation": "conversation-generation",
+  "seq": 1,
+  "kind": "snapshot",
+  "entities": [
+    { "id": "message-1", "kind": "message", "order": 1, "speaker": "You", "text": "Keep the exact text\n  including indentation" },
+    { "id": "message-2", "kind": "message", "order": 2, "speaker": "Agent", "text": "Reading the files\nHistory stays readable" },
+    { "id": "tool-1", "kind": "tool", "order": 3, "speaker": "Tool", "text": "Read", "status": "Complete" }
+  ]
+}

@@ -1,0 +1,339 @@
+import { appendFileSync, existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+
+import type { DiffComment } from '../../../../packages/db/src/tables/diff-comments.ts'
+import type { FileRow, BodyRow } from '../../bridge/src/adapters/diff-streams.ts'
+import { snapshotStore, type Snapshots } from '../../bridge/src/adapters/snapshots.ts'
+import { createHandlers } from '../../bridge/src/handlers.ts'
+import type { Entity } from '../../bridge/src/protocol.ts'
+import type { ArtifactThread } from '../../bridge/src/services/artifacts.ts'
+import { requestEntities, type RequestDetail } from '../../bridge/src/services/attention.ts'
+import { projectHost } from '../../bridge/src/services/hosts.ts'
+import { serve } from '../../bridge/src/transport.ts'
+import { taskFixture, projectId } from '../bridge/task-fixture.ts'
+
+const state = process.env.HUMANLAYER_TEST_STATE
+if (!state) throw new Error('Test state directory is required')
+const owner = join(state, 'child.pid')
+if (existsSync(owner)) throw new Error('Two bridge children are running')
+writeFileSync(owner, String(process.pid))
+const record = (event: string) => appendFileSync(join(state, 'events'), `${event}\n`)
+record(`start:${process.pid}`)
+let active = false
+const sessionFollowers = new Set<string>()
+const request = JSON.parse(await readFile(process.env.HUMANLAYER_TEST_REQUEST as string, 'utf8')) as RequestDetail
+const pendingRequests = () =>
+	[
+		request,
+		{ ...request, id: 'request-lost' },
+		...created
+			.filter((row) => row.name === 'Orchestration acceptance')
+			.map((row) => ({ ...request, id: 'orchestration-approval', taskId: row.taskId, sessionId: row.sessionId })),
+	].filter((item) => !existsSync(join(state, item.id)))
+let publishOverview: (() => void) | undefined
+const createdPath = join(state, 'created-tasks.json')
+const created: { taskId: string; sessionId: string; name: string; projectId: string | null; archived: boolean }[] =
+	existsSync(createdPath) ? JSON.parse(readFileSync(createdPath, 'utf8')) : []
+function acceptLaunch(taskId: string, sessionId: string, name: string, projectId: string | null) {
+	record(`create:${taskId}:${sessionId}`)
+	created.push({ taskId, sessionId, name, projectId, archived: false })
+	writeFileSync(createdPath, JSON.stringify(created))
+	if (name === 'Lose launch response') process.exit(0)
+	publishOverview?.()
+}
+const tasks = taskFixture()
+const diffFixture = JSON.parse(await readFile(process.env.HUMANLAYER_TEST_DIFF as string, 'utf8')) as {
+	file: FileRow
+	baseline: BodyRow
+	version: BodyRow
+}
+const identity = {
+	accountId: 'test-user',
+	organizationId: 'test-org',
+	environment: 'local',
+	apiOrigin: 'http://localhost:8700',
+	syncOrigin: 'http://localhost:8888',
+}
+let snapshots: Snapshots
+const artifactFile = join(state, 'artifact-comments.json')
+const artifactRows: ArtifactThread[] = existsSync(artifactFile) ? JSON.parse(readFileSync(artifactFile, 'utf8')) : []
+const persistArtifacts = () => writeFileSync(artifactFile, JSON.stringify(artifactRows))
+const reviewFile = join(state, 'review-comments.json')
+let reviewRows: DiffComment[] = existsSync(reviewFile) ? JSON.parse(readFileSync(reviewFile, 'utf8')) : []
+const persistReview = () =>
+	writeFileSync(
+		reviewFile,
+		JSON.stringify(reviewRows, (_key, value) => (typeof value === 'bigint' ? String(value) : value)),
+	)
+tasks.create = async (input) => {
+	acceptLaunch(input.taskId, input.firstSession.id as string, input.name, input.projectId)
+	return {
+		taskId: input.taskId,
+		sessionId: input.firstSession.id as string,
+		result: input.name === 'Existing launch' ? 'already-exists' : 'created',
+	}
+}
+tasks.launchDraft = async (input) => {
+	acceptLaunch(input.draftId, input.firstSession.id, input.name, null)
+	return { taskId: input.draftId, firstSessionId: input.firstSession.id, outcome: 'created' }
+}
+tasks.task = async (id) => {
+	const found = created.find((item) => item.taskId === id)
+	return found && { id, name: found.name, owner: 'test-user', archived: found.archived }
+}
+tasks.session = async (id) => {
+	const found = created.find((item) => item.sessionId === id)
+	return found && { id, taskId: found.taskId, creator: 'test-user', status: 'running', archived: false }
+}
+const registry = createHandlers(
+	{
+		orchestratorPrompt: __PROJECT_ORCHESTRATOR_PROMPT__,
+		orchestrator: {
+			project: async (id) => ({ id, name: 'Project', archived: false }),
+			session: async (id) => {
+				const row = created.find((row) => row.sessionId === id)
+				return row && { id, taskId: row.taskId, archived: row.archived }
+			},
+			task: async (id) => {
+				const row = created.find((row) => row.taskId === id)
+				return row && { id, projectId: row.projectId, archived: row.archived }
+			},
+			recipients: async (taskId) =>
+				created
+					.filter((row) => row.taskId === taskId)
+					.map((row) => ({
+						id: row.sessionId,
+						taskId,
+						name: row.name,
+						status: 'running',
+						eligible: !row.archived,
+						activity: 1,
+					})),
+		},
+		initialize: async (input) => {
+			snapshots = await snapshotStore(state, identity, (input as { instanceId: string }).instanceId)
+			return identity
+		},
+		snapshots: () => snapshots,
+		artifacts: {
+			list: async (taskId) => [
+				{ id: 'artifact-text', taskId, fileName: 'plan.md', contentType: 'text/markdown' },
+				{ id: 'artifact-visual', taskId, fileName: 'visual; not-a-command.html', contentType: 'text/html' },
+			],
+			content: async (_artifact, version) => {
+				record('artifact-content')
+				return version ? '# Old plan\nArchived context' : '# Plan\nCaptured text\nFinal line'
+			},
+			versions: async () => ({ archived: [{ id: 'archived-artifact', label: 'Version 1' }] }),
+			external: async () => {
+				record('artifact-external')
+				return 'https://viewer.example/artifacts/visual?signature=temporary-secret'
+			},
+		},
+		artifactComments: {
+			list: async () => artifactRows,
+			create: async (input) => {
+				record(`artifact-create:${input.replyToCommentId ? 'reply' : 'root'}`)
+				artifactRows.push({
+					id: input.id,
+					artifactId: input.artifactId,
+					fileName: 'plan.md',
+					rootId: input.replyToCommentId ?? null,
+					text: input.contentText,
+					quote: input.commentedUponBlockText ?? null,
+					previous: input.previousBlockText ?? null,
+					next: input.nextBlockText ?? null,
+					resolved: false,
+					deleted: false,
+					author: 'Reviewer',
+				})
+				persistArtifacts()
+				if (input.contentText === 'artifact-lost-save') process.exit(0)
+			},
+			resolve: async (input) => {
+				record(`artifact-resolve:${input.isResolved}`)
+				const row = artifactRows.find((row) => row.id === input.commentId)
+				if (row) row.resolved = input.isResolved
+				persistArtifacts()
+			},
+		},
+		reviews: {
+			list: async (taskId) => reviewRows.filter((row) => row.task_id === taskId),
+			create: async (input) => {
+				record(`review-create:${input.id}`)
+				reviewRows.push({
+					id: input.id,
+					task_id: input.taskId,
+					organization_id: 'test-org',
+					resource_owner_user_id: 'test-user',
+					created_by_user_id: 'test-user',
+					reply_to_comment_id: null,
+					created_at: 1n,
+					updated_at: 1n,
+					content_text: input.contentText,
+					content_json: null,
+					anchor_json: input.anchor,
+					is_resolved: false,
+					resolved_by_user_id: null,
+					is_deleted: false,
+					created_by_agent: false,
+				})
+				persistReview()
+				if (input.contentText === 'lose-save-response') process.exit(0)
+			},
+			reply: async (input) => {
+				record('review-reply')
+				const root = reviewRows.find((row) => row.id === input.rootCommentId)
+				if (!root) throw new Error('Missing root')
+				reviewRows.push({
+					...root,
+					id: input.id,
+					reply_to_comment_id: input.rootCommentId,
+					anchor_json: null,
+					content_text: input.contentText,
+				})
+				persistReview()
+			},
+			resolve: async (input) => {
+				record(`review-resolve:${input.isResolved}`)
+				reviewRows = reviewRows.map((row) =>
+					row.id === input.commentId ? { ...row, is_resolved: input.isResolved } : row,
+				)
+				persistReview()
+			},
+			recipients: async (taskId) => [
+				{
+					id: created.find((row) => row.taskId === taskId)?.sessionId ?? 'session-1',
+					taskId,
+					name: 'Review recipient',
+					status: 'running',
+					activity: 10,
+					eligible: true,
+				},
+			],
+			send: async (input) => {
+				record(
+					`${input.text.includes('Artifact feedback') ? 'artifact-send' : 'review-send'}:${input.sessionId}`,
+				)
+				if (input.text.includes('lose-delivery-response')) process.exit(0)
+				return { kind: 'queued' }
+			},
+		},
+		diffs: {
+			async follow(_taskId, bodies, signal, publish) {
+				record(`diff-open:${bodies ? 'bodies' : 'files'}`)
+				signal.addEventListener('abort', () => record(`diff-close:${bodies ? 'bodies' : 'files'}`), {
+					once: true,
+				})
+				publish('versions', bodies ? [diffFixture.baseline, diffFixture.version] : [diffFixture.file])
+			},
+		},
+		tasks,
+		source: {
+			async follow(signal, publish) {
+				if (active) throw new Error('Two overview followers are running')
+				active = true
+				record('subscribe')
+				signal.addEventListener(
+					'abort',
+					() => {
+						active = false
+						record('close')
+					},
+					{ once: true },
+				)
+				const fixture = JSON.parse(await readFile(process.env.HUMANLAYER_TEST_FIXTURE as string, 'utf8')) as {
+					entities: Entity[]
+				}
+				publishOverview = () => {
+					if (!signal.aborted)
+						publish([
+							...fixture.entities,
+							{ kind: 'project', id: projectId, name: 'Orchestration project' },
+							...requestEntities(pendingRequests()),
+							projectHost({ host_id: 'host-selected', host_name: 'Chosen host', status: 'online' }),
+							...created
+								.filter((item) => !item.archived)
+								.flatMap((item): Entity[] => [
+									{ kind: 'task', id: item.taskId, name: item.name, projectId: item.projectId },
+									{
+										kind: 'session',
+										id: item.sessionId,
+										taskId: item.taskId,
+										name: item.name,
+										status: 'Running',
+										hostId: 'host-selected',
+									},
+								]),
+						])
+				}
+				publishOverview()
+			},
+		},
+		sessions: {
+			async follow(id, signal, publish) {
+				if (sessionFollowers.has(id)) throw new Error('Duplicate session follower')
+				sessionFollowers.add(id)
+				record(`session-open:${id}`)
+				signal.addEventListener(
+					'abort',
+					() => {
+						sessionFollowers.delete(id)
+						record(`session-close:${id}`)
+					},
+					{ once: true },
+				)
+				publish([
+					{
+						id: 'message',
+						event_type: 'message',
+						role: 'assistant',
+						content: 'Live conversation',
+						created_at: 1,
+					},
+					{
+						id: 'tool',
+						event_type: 'tool_call',
+						tool_name: 'Read',
+						tool_call_id: 'call',
+						tool_input_json: { path: 'test.lua' },
+						created_at: 2,
+					},
+					{
+						id: 'result',
+						event_type: 'tool_result',
+						tool_result_for_id: 'call',
+						tool_result_content: 'captured output',
+						created_at: 3,
+					},
+				])
+			},
+			async send(input) {
+				record(`send:${input.intent}:${input.text}`)
+				if (input.text === 'lose-response') process.exit(0)
+				return { kind: input.intent === 'send' ? 'queued' : 'continued' }
+			},
+		},
+		requests: {
+			get: (id) => pendingRequests().find((item) => item.id === id),
+			async resolve(request, response) {
+				record(`respond:${request.id}:${response.action}`)
+				writeFileSync(join(state, request.id), 'resolved')
+				if (request.id === 'request-lost') process.exit(0)
+				publishOverview?.()
+				return 'resolved'
+			},
+		},
+	},
+	(method, params) => server.notify(method, params),
+)
+const server = serve(process.stdin, process.stdout, registry.handlers, registry.close)
+function close() {
+	server.stop()
+	if (existsSync(owner)) unlinkSync(owner)
+	record(`exit:${process.pid}`)
+}
+process.on('exit', close)
+process.on('SIGTERM', () => process.exit(0))
+process.on('SIGINT', () => process.exit(0))

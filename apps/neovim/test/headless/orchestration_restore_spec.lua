@@ -1,0 +1,15 @@
+require('humanlayer.config').setup({ node = vim.env.HUMANLAYER_TEST_NODE, bridge = vim.env.HUMANLAYER_TEST_RUNTIME .. '/dist/test-bridge.js' })
+local store, bridge = require('humanlayer.store'), require('humanlayer.bridge')
+require('humanlayer.tree').open()
+assert(vim.wait(5000, function() return not store.stale end))
+local project = '019b0df1-0000-7000-8000-000000000001'
+local session = assert(require('humanlayer.associations').read(store.context, project))
+vim.ui.select = function(_, _, callback) callback('Cancel') end
+require('humanlayer.orchestrator').open(project)
+local composer = require('humanlayer.composer')
+local buffer = composer.open(session)
+assert(composer.entries[buffer].draft.text == 'lose-response')
+assert(composer.entries[buffer].draft.outcome == 'unknown')
+assert(composer.entries[buffer].draft.orchestrator.projectId == project)
+bridge.shutdown()
+assert(vim.wait(3000, function() return bridge.child == nil end))
