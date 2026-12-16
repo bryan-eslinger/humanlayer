@@ -1,5 +1,6 @@
 local M = { projections = {} }
 local transcript = require('humanlayer.transcript')
+local foldexpr = "v:lua.require'humanlayer.transcript_view'.foldexpr()"
 function M.foldexpr()
   local p = M.projections[vim.api.nvim_get_current_buf()]
   local row = vim.v.lnum
@@ -38,9 +39,12 @@ function M.apply(buffer, p)
   for _, win in ipairs(vim.fn.win_findbuf(buffer)) do
     vim.api.nvim_win_call(win, function()
       local view = vim.fn.winsaveview()
-      local saved = { view = view, cursor = anchor(old, view.lnum, view.col), top = anchor(old, view.topline, 0), folds = {} }
+      local tail = old and #old.lines or vim.api.nvim_buf_line_count(buffer)
+      local saved = { view = view, cursor = anchor(old, view.lnum, view.col), top = anchor(old, view.topline, 0), folds = {}, following = view.lnum >= tail or vim.fn.foldclosedend(view.lnum) == tail }
       windows[win] = saved
-      for _, fold in ipairs(old and old.folds or {}) do
+      -- A cached projection can predate this window's first display of the buffer.
+      local configured = vim.wo.foldmethod == 'expr' and vim.wo.foldexpr == foldexpr
+      for _, fold in ipairs(configured and old and old.folds or {}) do
         local closed = vim.fn.foldclosed(fold.first) == fold.first
         saved.folds[fold.id] = closed
         if closed then vim.api.nvim_win_set_cursor(win, { fold.first, 0 }); vim.cmd('silent! normal! zo') end
@@ -60,7 +64,7 @@ function M.apply(buffer, p)
   for win, saved in pairs(windows) do
     vim.api.nvim_win_call(win, function()
       vim.wo.foldmethod = 'expr'
-      vim.wo.foldexpr = "v:lua.require'humanlayer.transcript_view'.foldexpr()"
+      vim.wo.foldexpr = foldexpr
       vim.wo.foldtext = 'getline(v:foldstart)'
       vim.wo.foldenable = true
       vim.cmd('silent! normal! zx')
@@ -75,6 +79,11 @@ function M.apply(buffer, p)
       local cursor, top = position(p, old, saved.cursor), position(p, old, saved.top)
       saved.view.lnum, saved.view.col, saved.view.topline = math.min(cursor[1], #p.lines), cursor[2], top[1]
       vim.fn.winrestview(saved.view)
+      if saved.following then
+        local folded_tail = vim.fn.foldclosed(#p.lines)
+        vim.api.nvim_win_set_cursor(win, { folded_tail >= 0 and folded_tail or #p.lines, 0 })
+        vim.cmd('silent! normal! zb')
+      end
     end)
   end
   require('humanlayer.markdown').refresh(buffer)

@@ -4,9 +4,11 @@ import { ProtocolError } from '../protocol.ts'
 import type { SessionSource } from '../services/sessions.ts'
 import { apiClient } from './api.ts'
 import type { Config } from './config.ts'
+import { sessionStream } from './session-stream.ts'
 
 export function sessionSource(config: Config, token: () => Promise<string>): SessionSource {
 	return {
+		live: sessionStream(config, token),
 		async follow(sessionId, signal, publish) {
 			// The events shape is organization-wide. This API keeps detail scoped to open sessions.
 			while (!signal.aborted) {

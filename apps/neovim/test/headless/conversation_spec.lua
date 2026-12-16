@@ -2,6 +2,7 @@ local store = require('humanlayer.store')
 local subscriptions = require('humanlayer.subscriptions')
 local conversation = require('humanlayer.conversation')
 for _, buffer in pairs(conversation.buffers) do vim.api.nvim_buf_delete(buffer, { force = true }) end
+vim.wait(10)
 local fixture = vim.json.decode(table.concat(vim.fn.readfile(vim.env.HUMANLAYER_TEST_CONVERSATION), '\n'))
 local calls, send_callback, generation = {}, nil, 0
 local fake = {
@@ -94,10 +95,11 @@ assert(generation == before_gap + 1 and store.conversations.s1.stale)
 assert(store.session_event(fixture) == 'ignored', 'Old generations must not alter a restored conversation')
 require('humanlayer.views').content(buffer)
 assert(#vim.fn.win_findbuf(transcript) == 0, 'Transcript is hidden, not wiped')
-assert(subscriptions.sessions.s1, 'Hidden transcript must retain detail interest')
+assert(subscriptions.sessions.s1, 'Displayed composer retains detail interest when transcript is hidden')
 vim.api.nvim_buf_delete(transcript, { force = true })
 assert(subscriptions.sessions.s1, 'Composer retains the session when transcript is wiped')
 vim.api.nvim_buf_delete(buffer, { force = true })
+vim.wait(10)
 assert(not subscriptions.sessions.s1 and calls[#calls].method == 'session.close', 'Wiping the final view must release detail interest')
 store.state = 'ready'
 local restored_buffer = composer.open('s1')

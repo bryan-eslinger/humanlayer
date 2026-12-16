@@ -4,10 +4,15 @@ local conversation = require('humanlayer.conversation')
 local composer = require('humanlayer.composer')
 local transcript = conversation.open('s1')
 assert(vim.wait(5000, function() return store.conversations.s1 and not store.conversations.s1.stale end))
-assert(table.concat(vim.api.nvim_buf_get_lines(transcript, 0, -1, false), '\n'):find('Live conversation', 1, true))
+assert(vim.wait(5000, function() return table.concat(vim.api.nvim_buf_get_lines(transcript, 0, -1, false), '\n'):find('Live conversation', 1, true) end))
 assert(store.conversations.s1.entities.result.text == 'captured output\n' .. string.rep(string.char(195, 169), 600000), 'Installed RPC must preserve a complete multi-chunk UTF-8 body before expansion')
+assert(vim.wait(5000, function()
+  local partial = store.conversations.s1.entities['smoke-partial']
+  return partial and partial.state == 'partial' and partial.text == 'streamed partial'
+end), 'Actual bridge process must publish text before persistence')
+assert(vim.wait(5000, function() return table.concat(vim.api.nvim_buf_get_lines(transcript, 0, -1, false), '\n'):find('streamed partial', 1, true) end), 'Coalesced render publishes streamed text')
 local p = require('humanlayer.transcript_view').projections[transcript]
-assert(vim.fn.foldclosed(p.folds[1].first) == p.folds[1].first)
+assert(vim.fn.foldclosed(p.folds[1].first) == p.folds[1].first, 'Streamed output preserves the closed activity fold')
 assert(table.concat(vim.api.nvim_buf_get_lines(transcript, 0, -1, false), '\n'):find('captured output', 1, true), 'Installed transcript includes folded tool text without detail requests')
 local buffer = composer.open('s1')
 vim.api.nvim_buf_set_lines(buffer, 0, -1, false, { 'normal smoke prompt' })
@@ -23,6 +28,8 @@ local generation = store.conversations.s1.subscription.generation
 bridge.restart()
 assert(vim.wait(5000, function() return not store.stale and store.conversations.s1 and not store.conversations.s1.stale end))
 assert(store.conversations.s1.subscription.generation ~= generation)
+assert(store.conversations.s1.entities['smoke-partial'].state == 'persisted')
+assert(store.conversations.s1.entities['smoke-partial'].text == 'Recovered streamed response', 'Fresh history replaces retained partial by canonical identity')
 assert(vim.api.nvim_buf_get_lines(buffer, 0, -1, false)[1] == 'draft survives bridge restart')
 vim.api.nvim_buf_set_lines(buffer, 0, -1, false, { 'lose-response' })
 local child = bridge.child

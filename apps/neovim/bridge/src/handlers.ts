@@ -24,7 +24,7 @@ export interface Backend {
 	orchestratorPrompt?: string
 }
 
-export function createHandlers(backend: Backend, notify: (method: string, params: unknown) => void) {
+export function createHandlers(backend: Backend, notify: (method: string, params: unknown) => void | Promise<void>) {
 	let ready = false
 	let accountId = ''
 	const orchestrator =
@@ -89,7 +89,7 @@ export function createHandlers(backend: Backend, notify: (method: string, params
 				diffs?.closeAll()
 				overview.close()
 				sessions?.closeAll()
-				notify('bridge.disconnected', {
+				void notify('bridge.disconnected', {
 					state: error instanceof ProtocolError && error.code === -32001 ? 'auth-required' : 'offline',
 				})
 			},
@@ -105,7 +105,7 @@ export function createHandlers(backend: Backend, notify: (method: string, params
 			diffs?.closeAll()
 			overview.close()
 			sessions?.closeAll()
-			notify('bridge.disconnected', {
+			void notify('bridge.disconnected', {
 				state: error instanceof ProtocolError && error.code === -32001 ? 'auth-required' : 'offline',
 			})
 		},

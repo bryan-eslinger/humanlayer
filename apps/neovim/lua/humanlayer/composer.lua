@@ -106,6 +106,7 @@ local function create(id, context, record)
   vim.api.nvim_buf_create_user_command(buffer, 'HumanLayerTranscript', function() require('humanlayer.conversation').open(id) end, {})
   vim.cmd('botright split')
   vim.api.nvim_win_set_buf(0, buffer)
+  require('humanlayer.subscriptions').reconcile_sessions()
   if draft.submitted then vim.notify('This draft has an unconfirmed send. Check the conversation and queued messages before sending again.', vim.log.levels.WARN) end
   return buffer
 end

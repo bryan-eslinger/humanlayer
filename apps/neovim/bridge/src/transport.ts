@@ -48,6 +48,21 @@ export function serve(input: Readable, output: Writable, handlers: Record<string
 	const send = (message: unknown) => {
 		if (!stopped) output.write(frame(message))
 	}
+	const notify = (method: string, params: unknown): void | Promise<void> => {
+		if (stopped) return
+		if (output.write(frame({ jsonrpc: '2.0', method, params }))) return
+		return new Promise((resolve) => {
+			const done = () => {
+				output.off('drain', done)
+				output.off('close', done)
+				output.off('error', done)
+				resolve()
+			}
+			output.once('drain', done)
+			output.once('close', done)
+			output.once('error', done)
+		})
+	}
 	async function dispatch(message: unknown) {
 		let id: string | number | null = null
 		let notification = false
@@ -100,5 +115,5 @@ export function serve(input: Readable, output: Writable, handlers: Record<string
 	input.on('end', stop)
 	input.on('error', stop)
 	output.on('error', stop)
-	return { notify: (method: string, params: unknown) => send({ jsonrpc: '2.0', method, params }), stop }
+	return { notify, stop }
 }

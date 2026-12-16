@@ -75,7 +75,7 @@ type UnconsumedEmittedBlock = Array<{
 type DurablePublicationCommand =
 	| {
 			readonly _tag: 'PublishPartialEvent'
-			readonly event: SDKPartialAssistantMessage['event']
+			readonly event: SDKPartialAssistantMessage
 	  }
 	| {
 			readonly _tag: 'LookupCanonicalEventId'
@@ -99,7 +99,7 @@ type DurablePublicationCommand =
 const DurablePublicationCommand = Data.taggedEnum<DurablePublicationCommand>()
 
 interface DurablePublicationWorker {
-	readonly publishPartialEvent: (event: SDKPartialAssistantMessage['event']) => Effect.Effect<void>
+	readonly publishPartialEvent: (event: SDKPartialAssistantMessage) => Effect.Effect<void>
 	readonly lookupCanonicalEventId: (
 		blockIndex: number,
 		blockType: 'text' | 'thinking',
@@ -689,9 +689,7 @@ export const processClaudeEvents = (input: ProcessClaudeEventsInput) =>
 								break
 							}
 							case 'stream_event':
-								yield* publicationWorker.publishPartialEvent(
-									(event as SDKPartialAssistantMessage).event,
-								)
+								yield* publicationWorker.publishPartialEvent(event)
 								break
 							case 'result': {
 								const parsed = yield* Schema.decodeUnknownEffect(ClaudeResultUsageSchema)(event).pipe(

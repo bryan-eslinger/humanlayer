@@ -1,4 +1,13 @@
-local M = { buffers = {}, lines = {}, rows = {} }
+local M = { buffers = {}, lines = {}, rows = {}, pending = {} }
+function M.schedule(id)
+  if M.pending[id] then return end
+  M.pending[id] = true
+  vim.schedule(function()
+    if not M.pending[id] then return end
+    M.pending[id] = nil
+    M.render(id)
+  end)
+end
 function M.render(id)
   local buffer = M.buffers[id]
   if not buffer or not vim.api.nvim_buf_is_valid(buffer) then return end
@@ -9,6 +18,13 @@ function M.render(id)
   local header = { session and session.name:gsub('[%c]', ' ') or 'Session', detail.stale and 'Offline - showing stale data' or 'Connected',
     detail.loading and 'Loading conversation - search coverage is incomplete' or 'Complete saved history',
     'c: compose | r: requests | [m / ]m: messages | zo / zc: activity | gs: source', '' }
+  if detail.coverage then
+    header[3] = detail.coverage.history == 'complete' and 'Complete saved history' or detail.coverage.history == 'loading' and 'Loading conversation - search coverage is incomplete' or 'Could not refresh saved history. Cached text remains available.'
+    header[3] = header[3] .. (detail.coverage.live == 'ready' and ' | Live updates' or ' | Live updates unavailable - saved history refreshes independently')
+  end
+  for _, event in pairs(detail.entities) do
+    if event.state == 'partial' then header[3] = header[3] .. ' | Incomplete output retained'; break end
+  end
   for _, request in ipairs(store.attention(id)) do header[#header + 1] = 'Needs you: ' .. request.name:gsub('[%c]', ' ') end
   local n = #header
   for i = #header, 1, -1 do table.insert(p.lines, 1, header[i]) end
@@ -34,7 +50,7 @@ function M.open(id)
     M.buffers[id] = buffer
     vim.bo[buffer].modeline = false
     require('humanlayer.markdown').attach(buffer)
-    local release = require('humanlayer.store').watch(function() M.render(id) end)
+    local release = require('humanlayer.store').watch(function() M.schedule(id) end)
     require('humanlayer.subscriptions').acquire('session:' .. buffer)
     require('humanlayer.subscriptions').acquire_session(id, 'transcript:' .. buffer)
     local actions = {
@@ -61,6 +77,7 @@ function M.open(id)
     vim.api.nvim_create_autocmd('BufWipeout', { buffer = buffer, once = true, callback = function()
       release()
       M.buffers[id], M.lines[id], M.rows[id] = nil, nil, nil
+      M.pending[id] = nil
       require('humanlayer.transcript_view').projections[buffer] = nil
       require('humanlayer.subscriptions').release_session(id, 'transcript:' .. buffer)
       require('humanlayer.subscriptions').release('session:' .. buffer)
@@ -68,6 +85,7 @@ function M.open(id)
   end
   M.render(id)
   require('humanlayer.views').content(buffer)
+  require('humanlayer.subscriptions').reconcile_sessions()
   require('humanlayer.unread').view(id)
   return buffer
 end

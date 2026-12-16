@@ -92,4 +92,21 @@ assert(vim.deep_equal(vim.api.nvim_win_get_cursor(second_window), shifted), 'Tog
 assert(cursor[2] == shifted[2])
 vim.api.nvim_win_close(second_window, true)
 vim.api.nvim_buf_delete(buffer, { force = true })
+local cached = require('humanlayer.views').buffer('humanlayer://cached-before-display')
+require('humanlayer.markdown').attach(cached)
+local cached_state = { entities = {} }
+for _, entity in ipairs(fixture.entities) do cached_state.entities[entity.id] = entity end
+view.apply(cached, transcript.project(cached_state))
+vim.api.nvim_win_set_buf(0, cached)
+vim.wo.foldmethod = 'manual'
+view.apply(cached, transcript.project(cached_state))
+local cached_fold = view.projections[cached].folds[1]
+assert(vim.fn.foldclosed(cached_fold.first) == cached_fold.first, 'First display of cached history defaults to folded activity, not a fabricated open choice')
+vim.api.nvim_win_set_cursor(0, { cached_fold.first, 0 })
+vim.cmd('normal! zo')
+vim.api.nvim_win_set_cursor(0, { 1, 0 })
+view.apply(cached, transcript.project(cached_state))
+assert(vim.fn.foldclosed(cached_fold.first) == -1, 'A real user-opened fold remains open on subsequent rendering')
+vim.api.nvim_buf_delete(cached, { force = true })
+view.projections[cached] = nil
 vim.o.wrap = old_wrap

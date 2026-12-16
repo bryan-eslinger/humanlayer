@@ -21,4 +21,5 @@ return function(fixture)
     end
   end
   send({ kind = 'commit' })
+  vim.wait(10)
 end

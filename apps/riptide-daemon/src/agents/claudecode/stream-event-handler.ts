@@ -3,9 +3,10 @@ import { Effect } from 'effect'
 
 import type { StreamProducerService } from '../../effects/services/stream-producer/stream-producer.service'
 
-type ClaudeStreamEvent = SDKPartialAssistantMessage['event']
-
-export const handleClaudeStreamEvent = (event: ClaudeStreamEvent, producer: StreamProducerService) => {
+export const handleClaudeStreamEvent = (message: SDKPartialAssistantMessage, producer: StreamProducerService) => {
+	// Partial stream records cannot carry ancestry; only publish the main exchange.
+	if (message.parent_tool_use_id != null) return Effect.void
+	const event = message.event
 	switch (event.type) {
 		case 'message_start':
 			return producer.writeMessageStart()

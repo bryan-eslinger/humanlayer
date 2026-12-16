@@ -1,11 +1,14 @@
 import { randomUUID } from 'node:crypto'
 
 import { projectConversation, type ConversationRow } from '../adapters/conversation.ts'
+import type { LiveSource } from '../adapters/session-stream.ts'
 import { ProtocolError, object, text } from '../protocol.ts'
-import { conversationTransfer, type SessionEvent } from './conversation-transfer.ts'
+import { conversationChanges, conversationTransfer, type SessionEvent } from './conversation-transfer.ts'
+import { followConversation, type ConversationState } from './conversation.ts'
 export type { SessionEvent } from './conversation-transfer.ts'
 
 export interface SessionSource {
+	live?: LiveSource
 	follow(sessionId: string, signal: AbortSignal, publish: (rows: ConversationRow[]) => void): Promise<void>
 	send(input: {
 		sessionId: string
@@ -18,14 +21,21 @@ export interface SessionSource {
 
 export function createSessions(
 	source: SessionSource,
-	notify: (event: SessionEvent) => void,
+	notify: (event: SessionEvent) => unknown,
 	failed: (error: unknown) => void,
 ) {
 	const active = new Map<
 		string,
 		{ controller: AbortController; projection?: ReturnType<typeof projectConversation> }
 	>()
+	const retained = new Map<string, ReturnType<typeof projectConversation>>()
 	function close(sessionId: string) {
+		const projection = active.get(sessionId)?.projection
+		if (projection)
+			retained.set(
+				sessionId,
+				projection.filter((e) => e.state === 'partial'),
+			)
 		active.get(sessionId)?.controller.abort()
 		active.delete(sessionId)
 	}
@@ -43,23 +53,62 @@ export function createSessions(
 			const subscriptionId = randomUUID(),
 				generation = randomUUID()
 			let seq = 0
+			let pending: ConversationState | undefined,
+				publishing = false
+			let previous: ConversationState | undefined
+			async function drain() {
+				if (publishing) return
+				publishing = true
+				try {
+					while (pending && !entry.controller.signal.aborted) {
+						const next = pending
+						pending = undefined
+						if (JSON.stringify(previous) === JSON.stringify(next)) continue
+						const mode = previous ? 'changes' : 'snapshot'
+						for (const part of conversationTransfer(
+							previous ? conversationChanges(previous.events, next.events) : next.events,
+							mode,
+							next.coverage,
+						)) {
+							if (entry.controller.signal.aborted) return
+							const waiting = notify({ sessionId, subscriptionId, generation, seq: ++seq, ...part })
+							if (waiting instanceof Promise) await waiting
+						}
+						previous = next
+					}
+				} catch (error) {
+					if (!entry.controller.signal.aborted) failed(error)
+				} finally {
+					publishing = false
+				}
+			}
+			function publish(state: ConversationState) {
+				if (entry.controller.signal.aborted) return
+				entry.projection = state.events
+				// One active transfer and one coalesced latest state, never a token-sized queue.
+				pending = state
+				void drain()
+			}
 			setImmediate(() => {
 				if (entry.controller.signal.aborted) return
-				void source
-					.follow(sessionId, entry.controller.signal, (rows) => {
-						if (entry.controller.signal.aborted) return
-						const next = projectConversation(rows)
-						const previous = entry.projection
-						entry.projection = next
-						if (JSON.stringify(previous) === JSON.stringify(next)) return
-						for (const part of conversationTransfer(next)) {
-							if (entry.controller.signal.aborted) return
-							notify({ sessionId, subscriptionId, generation, seq: ++seq, ...part })
-						}
-					})
-					.catch((error: unknown) => {
-						if (!entry.controller.signal.aborted) failed(error)
-					})
+				const follow = source.live
+					? followConversation(
+							sessionId,
+							(signal, callback) => source.follow(sessionId, signal, callback),
+							source.live,
+							publish,
+							entry.controller.signal,
+							retained.get(sessionId),
+						)
+					: source.follow(sessionId, entry.controller.signal, (rows) =>
+							publish({
+								events: projectConversation(rows),
+								coverage: { history: 'complete', live: 'degraded', incomplete: false },
+							}),
+						)
+				void follow.catch((error: unknown) => {
+					if (!entry.controller.signal.aborted) failed(error)
+				})
 			})
 			return { subscriptionId, generation }
 		},
@@ -90,6 +139,7 @@ export function createSessions(
 		},
 		closeAll() {
 			for (const id of active.keys()) close(id)
+			retained.clear()
 		},
 	}
 }

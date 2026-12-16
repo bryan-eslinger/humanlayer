@@ -70,6 +70,10 @@ const registry = createHandlers(
 			},
 		},
 		sessions: {
+			live: (...args) => {
+				if (!sessions?.live) throw new Error('Not initialized')
+				return sessions.live(...args)
+			},
 			follow: (...args) => {
 				if (!sessions) throw new Error('Not initialized')
 				return sessions.follow(...args)

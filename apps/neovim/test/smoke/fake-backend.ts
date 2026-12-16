@@ -1,6 +1,7 @@
 import { appendFileSync, existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 
 import type { DiffComment } from '../../../../packages/db/src/tables/diff-comments.ts'
 import type { FileRow, BodyRow } from '../../bridge/src/adapters/diff-streams.ts'
@@ -22,6 +23,7 @@ const record = (event: string) => appendFileSync(join(state, 'events'), `${event
 record(`start:${process.pid}`)
 let active = false
 const sessionFollowers = new Set<string>()
+const recoveredStream = existsSync(join(state, 'stream-seen'))
 const request = JSON.parse(await readFile(process.env.HUMANLAYER_TEST_REQUEST as string, 'utf8')) as RequestDetail
 const pendingRequests = () =>
 	[
@@ -272,6 +274,27 @@ const registry = createHandlers(
 			},
 		},
 		sessions: {
+			async live(id, signal, receive, ready) {
+				ready()
+				if (id === 's1' && !recoveredStream) {
+					const base = {
+						session_id: id,
+						message_seq: 4,
+						timestamp: 4,
+						block_seq: 0,
+						conversation_event_id: 'smoke-partial',
+					}
+					receive({ ...base, id: 'start-partial', type: 'text_block_start' })
+					receive({ ...base, id: 'delta-0', type: 'text_delta', delta_seq: 0, content: 'streamed ' })
+					await delay(75, undefined, { signal })
+					receive({ ...base, id: 'delta-1', type: 'text_delta', delta_seq: 1, content: 'partial' })
+					writeFileSync(join(state, 'stream-seen'), 'seen')
+				}
+				await new Promise<void>((resolve) => {
+					if (signal.aborted) resolve()
+					else signal.addEventListener('abort', () => resolve(), { once: true })
+				})
+			},
 			async follow(id, signal, publish) {
 				if (sessionFollowers.has(id)) throw new Error('Duplicate session follower')
 				sessionFollowers.add(id)
@@ -285,6 +308,17 @@ const registry = createHandlers(
 					{ once: true },
 				)
 				publish([
+					...(id === 's1' && recoveredStream
+						? [
+								{
+									id: 'smoke-partial',
+									event_type: 'message',
+									role: 'assistant',
+									content: 'Recovered streamed response',
+									created_at: 4,
+								},
+							]
+						: []),
 					{
 						id: 'message',
 						event_type: 'message',
@@ -309,6 +343,10 @@ const registry = createHandlers(
 						created_at: 3,
 					},
 				])
+				await new Promise<void>((resolve) => {
+					if (signal.aborted) resolve()
+					else signal.addEventListener('abort', () => resolve(), { once: true })
+				})
 			},
 			async send(input) {
 				record(`send:${input.intent}:${input.text}`)

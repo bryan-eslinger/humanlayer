@@ -1,7 +1,13 @@
 import type { Host } from './services/hosts.ts'
 
-export const PROTOCOL_VERSION = 9
+export const PROTOCOL_VERSION = 10
 export const VERSION = '0.1.0'
+
+export type ConversationCoverage = {
+	history: 'loading' | 'complete' | 'degraded'
+	live: 'connecting' | 'ready' | 'degraded'
+	incomplete: boolean
+}
 
 export type SemanticEvent = {
 	id: string

@@ -5,10 +5,14 @@ local function valid(request)
   local current = store.entities['request:' .. request.id]
   return not store.stale and current and current.revision == request.revision and (not request.context or vim.deep_equal(request.context, store.context))
 end
-local function retain(buffer)
+local function retain(buffer, request)
   local interest = 'request:' .. buffer
   require('humanlayer.subscriptions').acquire(interest)
-  vim.api.nvim_create_autocmd('BufWipeout', { buffer = buffer, once = true, callback = function() require('humanlayer.subscriptions').release(interest) end })
+  require('humanlayer.subscriptions').acquire_session(request.sessionId, interest)
+  vim.api.nvim_create_autocmd('BufWipeout', { buffer = buffer, once = true, callback = function()
+    require('humanlayer.subscriptions').release_session(request.sessionId, interest)
+    require('humanlayer.subscriptions').release(interest)
+  end })
 end
 function M.send(request, response, callback)
   if not valid(request) then
@@ -54,7 +58,7 @@ local function confirm(request, response, callback)
   end
   require('humanlayer.views').write(preview, display)
   M.previews[key(request)] = { buffer = preview, response = vim.deepcopy(response) }
-  retain(preview)
+  retain(preview, request)
   require('humanlayer.views').content(preview)
   vim.ui.select({ 'Send response', 'Cancel' }, { prompt = 'Send this response to the agent?' }, function(choice)
     if choice == 'Send response' then M.send(request, response, callback) end
@@ -66,7 +70,7 @@ function M.edit(request, action)
   if not buffer or not vim.api.nvim_buf_is_valid(buffer) then
     buffer = require('humanlayer.views').buffer('humanlayer://response/' .. request.id .. '/' .. request.revision .. '/' .. action)
     M.feedback[id] = buffer
-    retain(buffer)
+    retain(buffer, request)
     vim.bo[buffer].modifiable = true
     vim.bo[buffer].filetype = 'markdown'
     vim.api.nvim_buf_create_user_command(buffer, 'HumanLayerRespond', function()
@@ -133,7 +137,7 @@ function M.inspect(request)
     if not buffer or not vim.api.nvim_buf_is_valid(buffer) then
       buffer = require('humanlayer.views').buffer('humanlayer://request/' .. request.id .. '/' .. request.revision)
       M.buffers[id] = buffer
-      retain(buffer)
+      retain(buffer, request)
       vim.keymap.set('n', 'r', function() M.respond(detail) end, { buffer = buffer, desc = 'Respond to request' })
       vim.api.nvim_buf_create_user_command(buffer, 'HumanLayerRespond', function() M.respond(detail) end, {})
     end

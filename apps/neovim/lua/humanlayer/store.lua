@@ -98,8 +98,10 @@ function M.session_event(event)
   if event.seq ~= detail.seq + 1 then return gap() end
   if event.kind == 'begin' then
     if type(event.updateId) ~= 'string' or type(event.count) ~= 'number' or event.count < 0 or event.count % 1 ~= 0 then return gap() end
-    detail.staging = { id = event.updateId, count = event.count, index = 1, chunks = {}, bytes = 0, entities = {} }
-    detail.loading = true
+    local mode = event.mode or 'snapshot'
+    if detail.staging or (mode ~= 'snapshot' and mode ~= 'changes') or (mode == 'changes' and not detail.snapshot) then return gap() end
+    if event.coverage and (type(event.coverage) ~= 'table' or not vim.tbl_contains({ 'loading', 'complete', 'degraded' }, event.coverage.history) or not vim.tbl_contains({ 'connecting', 'ready', 'degraded' }, event.coverage.live) or type(event.coverage.incomplete) ~= 'boolean') then return gap() end
+    detail.staging = { id = event.updateId, count = event.count, index = 1, chunks = {}, bytes = 0, entities = mode == 'changes' and vim.tbl_extend('force', {}, detail.entities) or {}, touched = {}, mode = mode, coverage = event.coverage }
   else
     local stage = detail.staging
     if not stage or event.updateId ~= stage.id then return gap() end
@@ -109,7 +111,14 @@ function M.session_event(event)
       stage.bytes = stage.bytes + #event.data
       if event.complete then
         local ok, entity = pcall(vim.json.decode, table.concat(stage.chunks))
-        if not ok or type(entity) ~= 'table' or type(entity.id) ~= 'string' or stage.entities[entity.id] or type(entity.order) ~= 'number' or (entity.state ~= 'persisted' and entity.state ~= 'partial') or (entity.parentToolUseId ~= vim.NIL and type(entity.parentToolUseId) ~= 'string') then return gap() end
+        if not ok or type(entity) ~= 'table' or type(entity.id) ~= 'string' or stage.touched[entity.id] then return gap() end
+        stage.touched[entity.id] = true
+        if entity.kind == 'append' then
+          local before = stage.entities[entity.id]
+          if stage.mode ~= 'changes' or not before or before.state ~= 'partial' or type(before.text) ~= 'string' or type(entity.text) ~= 'string' or entity.expectedBytes ~= #before.text or vim.str_utfindex(entity.text) == nil then return gap() end
+          entity = vim.tbl_extend('force', before, { text = before.text .. entity.text })
+        end
+        if type(entity.order) ~= 'number' or (entity.state ~= 'persisted' and entity.state ~= 'partial') or (entity.parentToolUseId ~= vim.NIL and type(entity.parentToolUseId) ~= 'string') then return gap() end
         local text_event = entity.kind == 'message' or entity.kind == 'thinking' or entity.kind == 'system' or entity.kind == 'toolResult'
         if not ((text_event and type(entity.text) == 'string') or (entity.kind == 'toolCall' and type(entity.inputText) == 'string' and type(entity.name) == 'string' and type(entity.toolUseId) == 'string')) then return gap() end
         if entity.kind == 'message' and type(entity.role) ~= 'string' then return gap() end
@@ -119,12 +128,18 @@ function M.session_event(event)
       end
     elseif event.kind == 'commit' then
       if stage.index ~= stage.count + 1 or stage.bytes ~= 0 then return gap() end
+      if stage.mode == 'snapshot' then
+        for id, entity in pairs(detail.entities) do
+          if entity.state == 'partial' and not stage.entities[id] then stage.entities[id] = entity end
+        end
+      end
       detail.entities = stage.entities
-      detail.staging, detail.loading, detail.stale, detail.snapshot = nil, false, false, true
+      detail.coverage = stage.coverage
+      detail.staging, detail.loading, detail.stale, detail.snapshot = nil, stage.coverage and stage.coverage.history == 'loading' or false, stage.coverage and stage.coverage.history ~= 'complete' or false, true
     else return gap() end
   end
   detail.seq = event.seq
-  if event.kind == 'commit' or event.kind == 'begin' then M.changed() end
+  if event.kind == 'commit' then M.changed() end
   return event.kind == 'commit' and 'applied' or 'staged'
 end
 function M.tasks()

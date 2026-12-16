@@ -31,7 +31,7 @@ end
 function M.connected()
   M.ready = true
   M.subscribe()
-  for id in pairs(M.sessions) do M.subscribe_session(id) end
+  M.reconcile_sessions()
   for id in pairs(M.diffs) do M.subscribe_diff(id) end
   if package.loaded['humanlayer.review'] then require('humanlayer.review').connected() end
   if package.loaded['humanlayer.artifacts'] then require('humanlayer.artifacts').connected() end
@@ -162,22 +162,41 @@ function M.subscribe_session(id)
     require('humanlayer.store').begin_session(id, result)
   end)
 end
+function M.reconcile_sessions()
+  local displayed = {}
+  for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+    local id = vim.b[vim.api.nvim_win_get_buf(win)].humanlayer_session
+    if id then displayed[id] = true end
+  end
+  for id, entry in pairs(M.sessions) do
+    if not displayed[id] then
+      M.sessions[id] = nil
+      if M.ready then require('humanlayer.bridge').request('session.close', { sessionId = id }, function() end) end
+      local detail = require('humanlayer.store').conversations[id]
+      if detail then detail.subscription, detail.staging, detail.stale = nil, nil, true end
+    end
+  end
+  for id in pairs(displayed) do
+    M.sessions[id] = M.sessions[id] or { interests = {} }
+    M.subscribe_session(id)
+  end
+end
+function M.schedule_sessions()
+  if M.visibility_pending then return end
+  M.visibility_pending = true
+  vim.schedule(function() M.visibility_pending = false; M.reconcile_sessions() end)
+end
 function M.acquire_session(id, key)
-  local entry = M.sessions[id] or { interests = {} }
-  M.sessions[id] = entry
-  entry.interests[key] = true
+  local buffer = tonumber(key:match(':(%d+)$'))
+  assert(buffer, 'Session interests require a buffer owner')
+  vim.b[buffer].humanlayer_session = id
   require('humanlayer.bridge').ensure()
-  M.subscribe_session(id)
+  M.schedule_sessions()
 end
 function M.release_session(id, key)
-  local entry = M.sessions[id]
-  if not entry then return end
-  entry.interests[key] = nil
-  if not next(entry.interests) then
-    M.sessions[id] = nil
-    if M.ready then require('humanlayer.bridge').request('session.close', { sessionId = id }, function() end) end
-    require('humanlayer.store').conversations[id] = nil
-  end
+  local buffer = tonumber(key:match(':(%d+)$'))
+  if buffer and vim.api.nvim_buf_is_valid(buffer) then vim.b[buffer].humanlayer_session = nil end
+  M.schedule_sessions()
 end
 function M.session_event(event)
   local result = require('humanlayer.store').session_event(event)
@@ -186,4 +205,5 @@ function M.session_event(event)
     if entry then entry.active = false; M.subscribe_session(event.sessionId) end
   end
 end
+vim.api.nvim_create_autocmd({ 'BufWinEnter', 'BufWinLeave', 'BufEnter', 'WinClosed', 'TabEnter', 'TabClosed' }, { callback = M.schedule_sessions })
 return M

@@ -39,7 +39,7 @@ HUMANLAYER_NVIM_SYNC_ORIGIN, and optional HUMANLAYER_NVIM_APP_ORIGIN.
 Use the CLI's matching environment option to log in. Tokens stay in TypeScript.
 No global mappings are installed unless explicitly configured.
 
-Lua and bridge require exact protocol 9. After updating, rebuild/copy both,
+Lua and bridge require exact protocol 10. After updating, rebuild/copy both,
 save editor work, fully quit Neovim, and relaunch your normal configuration.
 :HumanLayer restart replaces only the bridge; it does not reload cached Lua.
 
@@ -59,8 +59,7 @@ NAVIGATION AND ACTIONS                                 *humanlayer-commands*
 Public Lua actions use these same names: require('humanlayer').tasks(), etc.
 Enter expands tree groups or opens their session/artifact/diff/project action.
 Tasks have sibling Sessions, Artifacts, and Changes. Worker tasks use this same
-overview, not a second orchestrator-specific task list. Hidden buffers retain
-detail interests; wipe the final associated buffers to release them.
+overview, not a second orchestrator-specific task list. Only current-tab transcript, composer, or request windows retain a shared conversation follower. Hidden/inactive-tab buffers retain cached state; reopening refreshes saved history. Overview attention stays independent.
 
 In transcripts, c opens the composer, r / :HumanLayerRequests inspects pending
 requests, [m / ]m visits top-level messages, and native zo / zc opens/closes activity folds. zO / zC works recursively on the fold under the cursor. Subagent events nest inside their parent activity, not the top-level message sequence. Tool text is always present: / searches never-expanded tools and follows your 'foldopen' setting. gs / :HumanLayerSource toggles Markdown source for the buffer; yank always copies underlying source. Windows share source mode but retain independent folds, cursor/topline anchors, and inherited 'wrap'. Renderer table wrapping is disabled for transcripts only. Configure transcriptMappings (compose, requests, previous_message, next_message, source) to replace defaults; false disables a mapping. Request :HumanLayerRespond actions
@@ -85,9 +84,9 @@ restore those streams. Retained reviews become historical, never remote files.
 
 PROMPTS AND RECOVERY                                   *humanlayer-drafts*
 
-The transcript is read-only; the composer is separate Markdown. Persisted events
-refresh once per second, not token-by-token streaming. Updates never edit your
-composer or its undo history. Composer commands:
+The transcript is read-only; the composer is separate Markdown. Top-level text and thinking stream live through authenticated SSE, while saved history refreshes independently once per second. Completed subagent events provide nesting; the daemon filters child partials before dropping parent attribution. Install the accompanying daemon update: older Claude daemons do not filter these events, and the plugin cannot infer missing ancestry. End readers follow incoming output independently; moving back stops following, returning to the end resumes it. Updates never steal focus or edit your composer/undo history. Retained partials stay labeled incomplete until canonical events replace them by identity. Live failures show degraded coverage; hydration cannot recover arbitrary unpersisted tokens. Partials survive bridge reconnect in memory, not full editor exit.
+
+Publication batches deltas at 50 ms, flushing completion/disconnect promptly. One active transfer plus one coalesced latest state and stdout backpressure bound the publication queue. Lua schedules one pending transcript render. Append patches validate prior UTF-8 byte length inside atomic transfers; mismatch refreshes instead of concatenating. The 50 ms interval is not a guaranteed rendering latency for large histories. Composer commands:
 
 Loading is explicitly labeled with incomplete search coverage. History transfers use bounded frames below 256 KiB and publish only after a complete validated commit. Interrupted or invalid transfers preserve published text. Full searchable bodies stay in bridge, Lua, and buffer memory; chunking bounds frames, not resident memory. Nothing is silently truncated. Native activity folds are independent of Markdown headings, including headings inside literal fenced tool output.
 
