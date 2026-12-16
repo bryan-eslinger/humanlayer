@@ -90,21 +90,24 @@ Publication batches deltas at 50 ms, flushing completion/disconnect promptly. On
 
 Loading is explicitly labeled with incomplete search coverage. History transfers use bounded frames below 256 KiB and publish only after a complete validated commit. Interrupted or invalid transfers preserve published text. Full searchable bodies stay in bridge, Lua, and buffer memory; chunking bounds frames, not resident memory. Nothing is silently truncated. Native activity folds are independent of Markdown headings, including headings inside literal fenced tool output.
 
-:write                        Save locally; no send
+:write                        Send normally; queues without interruption if busy
+:write!                       Interrupt and send now; immediate send if idle
 :close                        Hide without discarding
 :HumanLayerTranscript         Return to the transcript
 :HumanLayerSend               Normal send; queues while busy (normal Ctrl-S)
 :HumanLayerInterruptAndSend    Explicit interruption (normal <localleader>i)
+:HumanLayerStop                Stop without sending (normal <localleader>s)
+
+History appears above a separate draft split. Its window bar names the recipient, explains both writes, and shows pending, accepted, rejected, or unconfirmed sends before you submit. Enter inserts a newline; Esc leaves insert mode. Neither sends. Writes require no routine confirmation. Stop is also available in transcripts and retains existing active-session/creator eligibility; it never submits your draft or requests queue delivery. Queued messages stay pending. Override composerMappings.send, interrupt, and stop or transcriptMappings.stop; false disables a mapping. Unrelated buffer writes are unchanged.
 
 Terminal flow control may capture Ctrl-S; use the command instead. Drafts
 autosave and restore after bridge/editor restart without sending. Concurrent
-revisions are preserved and a chooser exposes divergent drafts. Failed local
-save blocks sending. Keep the editor open until storage works again.
+revisions are preserved and a chooser exposes divergent drafts. Failed local save blocks sending. Keep the editor open until storage works again. Message, review, and internal association payloads are decoded by schema version and kind. Legacy unversioned and original version=1 records migrate in memory; an unchanged restore writes nothing. A later changed save creates a new immutable revision. Unknown/corrupt records stay untouched with a recovery warning. Draft metadata excludes credentials and signed links.
 
 Lost responses/timeouts have unknown outcomes. Exact submitted text remains;
 check the conversation AND queued messages before explicitly confirming Send
 again. Never infer absence from a lost response. Newer edits survive earlier
-success. Recovery restores reads, not uncertain mutations. Five bounded bridge
+success. A local submission ID freezes intent but does not make ordinary sends idempotent. Known rejections retain text and allow explicit retry. Recovery restores reads, not uncertain mutations. Five bounded bridge
 restart attempts stop on login/config/protocol errors; fix and restart manually.
 
 CAPTURED REVIEW                                        *humanlayer-review*
@@ -173,8 +176,7 @@ same existing session and preview instructions. Do not create another task to
 retry initialization. Nothing polls initialization or automatically recreates it.
 
 Choose Preview starter instructions to stage persistent editable composer text.
-Existing ordinary drafts are never overwritten. Save edits with write, then
-prepare a new preview. :HumanLayerOrchestratorConfirm in the starter preview
+Existing ordinary drafts are never overwritten. Edits autosave without writing; composer write sends directly. Edit, then prepare a new preview. :HumanLayerOrchestratorConfirm in the starter preview
 sends normally once. Close to cancel. Changed drafts/bridge restart expire old
 previews. :HumanLayerSend in the composer is also an explicit ordinary send.
 Unknown initialization retains text and requires inspecting conversation/queue

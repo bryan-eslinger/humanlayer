@@ -47,6 +47,11 @@ export async function concurrentDrafts(nvim: string, args: string[], env: NodeJS
 }
 
 export function verifyConversation(events: string[]) {
+	assert.equal(
+		events.filter((event) => event === 'stop:s1').length,
+		1,
+		'Stop dispatches once without submitting or replaying drafts',
+	)
 	assert.deepEqual(
 		events.filter((event) => event.startsWith('send:')),
 		['send:send:normal smoke prompt', 'send:interrupt_and_send:interrupt smoke prompt', 'send:send:lose-response'],

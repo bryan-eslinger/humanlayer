@@ -12,5 +12,8 @@ assert(vim.api.nvim_buf_get_lines(buffer, 0, -1, false)[1] == 'lose-response', '
 assert(vim.b[buffer].humanlayer_send_outcome == 'unknown')
 assert(vim.wait(5000, function() return store.conversations.s1 and not store.conversations.s1.stale end))
 assert(require('humanlayer.drafts').list(store.context, 's1')[1].submitted == 'lose-response')
+assert(require('humanlayer.drafts').list(store.context, 's1')[1].submission.mode == 'normal')
+local unsent = require('humanlayer.composer').open('phase3-unsent')
+assert(vim.deep_equal(vim.api.nvim_buf_get_lines(unsent, 0, -1, false), { 'unsent across editor restart', '', '  exact final line  ' }), 'Restore unsent multiline text without writing or dispatching')
 bridge.shutdown()
 assert(vim.wait(5000, function() return bridge.child == nil end))

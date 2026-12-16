@@ -231,3 +231,25 @@ test('production adapter scopes and paginates reads, aborts followers, and never
 		globalThis.fetch = original
 	}
 })
+
+test('only authoritative client rejections are rejected; timeout and server failures stay unknown without replay', async () => {
+	for (const status of [400, 401, 402, 403, 404, 409, 422, 408, 429, 500, 503]) {
+		let calls = 0
+		const service = createSessions(
+			{
+				follow: async () => {},
+				send: async () => {
+					calls++
+					throw { status }
+				},
+			},
+			() => {},
+			() => {},
+		)
+		assert.deepEqual(await service.sendPrompt({ sessionId: 's1', text: 'retain this text', mode: 'normal' }), {
+			outcome: [400, 401, 402, 403, 404, 409, 422].includes(status) ? 'rejected' : 'unknown',
+		})
+		await setImmediate()
+		assert.equal(calls, 1)
+	}
+})

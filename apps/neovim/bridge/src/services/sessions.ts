@@ -132,7 +132,14 @@ export function createSessions(
 				})
 				if (result.kind === 'rejected') return { outcome: 'rejected' }
 				return { outcome: result.kind }
-			} catch {
+			} catch (error) {
+				if (
+					error &&
+					typeof error === 'object' &&
+					'status' in error &&
+					[400, 401, 402, 403, 404, 409, 422].includes(Number(error.status))
+				)
+					return { outcome: 'rejected' }
 				// A transport failure cannot prove that continuation did not commit.
 				return { outcome: 'unknown' }
 			}

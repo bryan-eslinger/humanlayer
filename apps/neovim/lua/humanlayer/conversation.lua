@@ -41,7 +41,7 @@ function M.render(id)
   require('humanlayer.transcript_view').apply(buffer, p)
   M.lines[id], M.rows[id] = p.lines, p.rows
 end
-function M.open(id)
+function M.open(id, display)
   local buffer = M.buffers[id]
   if not buffer or not vim.api.nvim_buf_is_valid(buffer) then
     local ok, err = pcall(require('humanlayer.markdown').check)
@@ -59,6 +59,7 @@ function M.open(id)
       previous_message = { function() require('humanlayer.transcript_view').motion(buffer, -1) end, 'Previous message' },
       next_message = { function() require('humanlayer.transcript_view').motion(buffer, 1) end, 'Next message' },
       source = { function() require('humanlayer.markdown').toggle(buffer) end, 'Toggle Markdown source' },
+      stop = { function() require('humanlayer.composer').stop(id) end, 'Stop agent without sending' },
     }
     for name, action in pairs(actions) do
       local key = require('humanlayer.config').values.transcriptMappings[name]
@@ -66,6 +67,7 @@ function M.open(id)
     end
     vim.api.nvim_buf_create_user_command(buffer, 'HumanLayerSource', actions.source[1], {})
     vim.api.nvim_buf_create_user_command(buffer, 'HumanLayerRequests', actions.requests[1], {})
+    vim.api.nvim_buf_create_user_command(buffer, 'HumanLayerStop', actions.stop[1], {})
     require('humanlayer.task_actions').bind(buffer, function()
       local session = require('humanlayer.store').entities['session:' .. id]
       return session and session.taskId, id
@@ -84,6 +86,7 @@ function M.open(id)
     end })
   end
   M.render(id)
+  if display == false then return buffer end
   require('humanlayer.views').content(buffer)
   require('humanlayer.subscriptions').reconcile_sessions()
   require('humanlayer.unread').view(id)

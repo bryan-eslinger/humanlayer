@@ -85,8 +85,17 @@ tasks.task = async (id) => {
 	return found && { id, name: found.name, owner: 'test-user', archived: found.archived }
 }
 tasks.session = async (id) => {
+	if (id === 's1') return { id, taskId: 't1', creator: 'test-user', status: 'running', archived: false }
 	const found = created.find((item) => item.sessionId === id)
 	return found && { id, taskId: found.taskId, creator: 'test-user', status: 'running', archived: false }
+}
+tasks.interrupt = async (input) => {
+	assertStopPayload(input)
+	record(`stop:${input.sessionId}`)
+	return { success: true }
+}
+function assertStopPayload(input: { sessionId: string }) {
+	if (Object.keys(input).join(',') !== 'sessionId') throw new Error('Stop carried an unexpected payload')
 }
 const registry = createHandlers(
 	{
