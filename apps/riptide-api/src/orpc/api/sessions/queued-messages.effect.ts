@@ -1,3 +1,4 @@
+import { enqueue, lockQueueSession } from '@humanlayer/db/server/queue-operations'
 import { queuedMessages } from '@humanlayer/db/tables/queued-messages'
 import { sessions } from '@humanlayer/db/tables/sessions'
 import { and, eq } from 'drizzle-orm'
@@ -83,8 +84,8 @@ export const createQueuedMessageEffectProcedure = effectOrpcBaseOrganizationRequ
 					)
 					const authorDisplayName = multiplayerPromptingActive ? yield* resolveUserDisplayName(userId) : null
 
-					yield* tx.query(
-						tx.client.insert(queuedMessages).values({
+					yield* tx.run(() =>
+						enqueue(tx.client, {
 							id: input.messageId ?? uuidv7(),
 							session_id: input.sessionId,
 							task_id: session.task_id,
@@ -143,6 +144,7 @@ export const deleteQueuedMessageEffectProcedure = effectOrpcBaseOrganizationRequ
 		const result = yield* postgres
 			.transaction((tx) =>
 				Effect.gen(function* () {
+					yield* tx.run(() => lockQueueSession(tx.client, inputScope(input.sessionId, organizationId)))
 					const [session] = yield* tx.query(
 						tx.client
 							.select({
@@ -223,3 +225,5 @@ export const deleteQueuedMessageEffectProcedure = effectOrpcBaseOrganizationRequ
 
 		return result
 	})
+
+const inputScope = (sessionId: string, organizationId: string) => ({ sessionId, organizationId })

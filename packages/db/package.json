@@ -3,6 +3,7 @@
 	"private": true,
 	"type": "module",
 	"exports": {
+		"./server/queue-operations": "./src/queue-operations.ts",
 		"./artifact-comment-author": "./src/artifact-comment-author.ts",
 		"./artifact-public-permission": "./src/artifact-public-permission.ts",
 		"./tables/*": "./src/tables/*.ts",

@@ -175,6 +175,9 @@ import { listSessionsContract } from './api/sessions/list'
 import { updateMultiplayerPromptingContract } from './api/sessions/multiplayer-prompting/update'
 import {
 	createQueuedMessageContract,
+	readQueueContract,
+	writeQueueContract,
+	queueOperationContract,
 	deleteQueuedMessageContract,
 	sendNowQueuedMessageContract,
 	updateQueuedMessageContract,
@@ -418,6 +421,9 @@ export const RiptideApiContract = {
 			list: listSessionEventsContract,
 		},
 		queuedMessages: {
+			read: readQueueContract,
+			write: writeQueueContract,
+			operation: queueOperationContract,
 			create: createQueuedMessageContract,
 			update: updateQueuedMessageContract,
 			delete: deleteQueuedMessageContract,

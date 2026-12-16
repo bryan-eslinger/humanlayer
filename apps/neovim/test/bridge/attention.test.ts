@@ -213,7 +213,7 @@ test('production overview follows only summaries and approvals, never global con
 							status: 'needs_approval',
 							host_id: 'h1',
 						}
-					: undefined
+					: { id: 'queued', session_id: wireSessionId, status: 'pending' }
 		if (request.url.includes('offset=-1'))
 			return new Response(
 				JSON.stringify(
@@ -244,15 +244,17 @@ test('production overview follows only summaries and approvals, never global con
 				},
 			).follow(controller.signal, (entities) => {
 				published = entities
-				controller.abort()
+				if (entities.some((entity) => entity.kind === 'session' && entity.queuedCount === 1)) controller.abort()
 			}),
 		)
 		assert.equal(published.filter((entity) => entity.kind === 'request').length, 2)
+		assert(published.some((entity) => entity.kind === 'session' && entity.queuedCount === 1))
 		assert.equal(details[0]?.questions[0]?.question, 'Which checks?')
 		assert.equal(details[1]?.details, 'Build safely\n\nRun tests first.')
 		assert.deepEqual([...paths].sort(), [
 			'/rpc/api/v1/projects/v2/list',
 			'/v2/approvals',
+			'/v2/queued-messages/metadata',
 			'/v2/sessions',
 			'/v2/tasks',
 		])

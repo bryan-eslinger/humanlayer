@@ -1,4 +1,4 @@
-import { queuedMessages } from '@humanlayer/db/tables/queued-messages'
+import { enqueue } from '@humanlayer/db/server/queue-operations'
 import type { SessionStatus } from '@humanlayer/db/tables/sessions'
 import { sessions } from '@humanlayer/db/tables/sessions'
 import { and, eq } from 'drizzle-orm'
@@ -78,8 +78,8 @@ export const interruptSessionProcedure = effectOrpcBaseOrganizationRequired.sess
 
 				if (message) {
 					const authorDisplayName = multiplayerPromptingActive ? yield* resolveUserDisplayName(userId) : null
-					yield* tx.query(
-						tx.client.insert(queuedMessages).values({
+					yield* tx.run(() =>
+						enqueue(tx.client, {
 							id: uuidv7(),
 							session_id: sessionId,
 							task_id: session.task_id,

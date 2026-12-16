@@ -8,6 +8,7 @@ import { diffSource } from './adapters/diff-streams.ts'
 import { hostSource } from './adapters/hosts.ts'
 import { orchestratorSource } from './adapters/orchestrator.ts'
 import { overviewSource } from './adapters/overview.ts'
+import { queueSource } from './adapters/queue.ts'
 import { sessionSource } from './adapters/sessions.ts'
 import { snapshotStore, type Snapshots } from './adapters/snapshots.ts'
 import { taskSource } from './adapters/tasks.ts'
@@ -18,6 +19,7 @@ import type { RequestDetail } from './services/attention.ts'
 import type { DiffSource } from './services/diffs.ts'
 import type { OrchestratorSource } from './services/orchestrator.ts'
 import type { OverviewSource } from './services/overview.ts'
+import type { QueueSource } from './services/queue.ts'
 import type { RequestSource } from './services/requests.ts'
 import type { ReviewSource } from './services/reviews.ts'
 import type { SessionSource } from './services/sessions.ts'
@@ -28,6 +30,7 @@ let source: OverviewSource | undefined
 let sessions: SessionSource | undefined
 let requests: RequestSource | undefined
 let tasks: TaskSource
+let queue: QueueSource
 let diffs: DiffSource
 let snapshots: Snapshots
 let reviews: ReviewSource
@@ -56,6 +59,7 @@ const registry = createHandlers(
 			)
 			tasks = taskSource(config, auth.token, identity.accountId)
 			sessions = sessionSource(config, auth.token)
+			queue = queueSource(config, auth.token)
 			reviews = reviewSource(config, auth.token, identity.accountId)
 			artifacts = artifactSource(config, auth.token)
 			artifactComments = artifactCommentSource(config, auth.token)
@@ -82,6 +86,11 @@ const registry = createHandlers(
 				if (!sessions) throw new Error('Not initialized')
 				return sessions.send(...args)
 			},
+		},
+		queue: {
+			read: (...args) => queue.read(...args),
+			write: (input) => queue.write(input),
+			operation: (input) => queue.operation(input),
 		},
 		requests: {
 			get: (id) => requests?.get(id),

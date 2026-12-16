@@ -321,13 +321,15 @@ describe('sendNowQueuedMessageEffectProcedure', () => {
 		expect(events[0]?.user_id).toBe('idle-author')
 	})
 
-	test('batch enabled sends all pending messages in FIFO order', async () => {
+	test('batch enabled sends all pending messages in position order rather than creation order', async () => {
 		const batchUserId = `user_queued_messages_send_now_batch_${uuidv7()}`
 		const sessionId = await createSessionWithStatus('interrupted', {}, batchUserId)
 		await setUserBatchDelivery(batchUserId, true)
 		const firstId = await insertQueuedMessage(sessionId, 'first', 1n, batchUserId)
 		const secondId = await insertQueuedMessage(sessionId, 'second', 2n, batchUserId)
 		const thirdId = await insertQueuedMessage(sessionId, 'third', 3n, batchUserId)
+		await db.update(queuedMessages).set({ position: 2 }).where(eq(queuedMessages.id, firstId))
+		await db.update(queuedMessages).set({ position: 1 }).where(eq(queuedMessages.id, secondId))
 
 		await call(
 			sendNowQueuedMessageEffectProcedure,
@@ -340,7 +342,7 @@ describe('sendNowQueuedMessageEffectProcedure', () => {
 		const events = await getUserEvents(sessionId)
 		expect(events.map((event) => event.content)).toEqual(['first', 'second', 'third'])
 		const [session] = await db.select().from(sessions).where(eq(sessions.id, sessionId))
-		expect(session?.prompt).toBe('first\n\nsecond\n\nthird')
+		expect(session?.prompt).toBe('third\n\nsecond\n\nfirst')
 		expect(session?.num_events).toBe(3)
 	})
 

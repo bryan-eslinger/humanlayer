@@ -1,3 +1,4 @@
+import { lockQueueSession } from '@humanlayer/db/server/queue-operations'
 import { conversationEvents } from '@humanlayer/db/tables/conversation-events'
 import { queuedMessages } from '@humanlayer/db/tables/queued-messages'
 import { sessions } from '@humanlayer/db/tables/sessions'
@@ -36,6 +37,7 @@ export const sendNowQueuedMessageEffectProcedure = effectOrpcBaseOrganizationReq
 		const sendNowResult = yield* postgres
 			.transaction((tx) =>
 				Effect.gen(function* () {
+					yield* tx.run(() => lockQueueSession(tx.client, { sessionId: input.sessionId, organizationId }))
 					// pull the session so we can ensure that it exists & the user has access
 					const [sessionToSendQueuedMessagesInto] = yield* tx.query(
 						tx.client
@@ -107,7 +109,7 @@ export const sendNowQueuedMessageEffectProcedure = effectOrpcBaseOrganizationReq
 							})
 							.from(queuedMessages)
 							.where(and(...queuedMessageConditions))
-							.orderBy(asc(queuedMessages.created_at)),
+							.orderBy(asc(queuedMessages.position), asc(queuedMessages.id)),
 					)
 
 					if (queuedMessagesToDeliver.length === 0) {

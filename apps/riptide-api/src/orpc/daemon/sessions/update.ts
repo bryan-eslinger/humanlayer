@@ -1,4 +1,5 @@
 import { extractNextStepEffect } from '@humanlayer/ai/extract-next-step/effect'
+import { drain } from '@humanlayer/db/server/queue-operations'
 import { conversationEvents } from '@humanlayer/db/tables/conversation-events'
 import { queuedMessages } from '@humanlayer/db/tables/queued-messages'
 import { sessions } from '@humanlayer/db/tables/sessions'
@@ -196,37 +197,12 @@ export const updateSessionProcedure = daemonBase.sessions.update
 
 						batchDelivery = userSettingsRow?.prefer_batch_queue_delivery ?? true
 					}
-					const pendingConditions = [
-						eq(queuedMessages.organization_id, organizationId),
-						eq(queuedMessages.resource_owner_user_id, session.resource_owner_user_id),
-						eq(queuedMessages.session_id, input.sessionId),
-						eq(queuedMessages.status, 'pending'),
-					]
-					// Interrupt mode: only flagged rows. Completion mode: all pending rows.
-					if (drainMode === 'interrupt') {
-						pendingConditions.push(eq(queuedMessages.deliver_on_interrupt, true))
-					}
-
-					let pendingQuery = tx
-						.select({
-							id: queuedMessages.id,
-							content: queuedMessages.content,
-							user_id: queuedMessages.user_id,
-							author_display_name: queuedMessages.author_display_name,
-							multiplayer_prompting_active: queuedMessages.multiplayer_prompting_active,
-							created_at: queuedMessages.created_at,
-						})
-						.from(queuedMessages)
-						.where(and(...pendingConditions))
-						.orderBy(asc(queuedMessages.created_at))
-						.$dynamic()
-
-					// One-at-a-time limit only in completion mode
-					if (drainMode === 'completion' && !batchDelivery) {
-						pendingQuery = pendingQuery.limit(1)
-					}
-
-					const pendingQueuedMessages = await pendingQuery
+					const pendingQueuedMessages = await drain(tx, {
+						sessionId: input.sessionId,
+						organizationId,
+						mode: drainMode,
+						batch: drainMode === 'interrupt' || batchDelivery,
+					})
 
 					if (pendingQueuedMessages.length === 0) {
 						logger.info(

@@ -124,6 +124,14 @@ export function createV2App(config: AppConfig) {
 		return proxyElectricResponseWithRuntime(config, c.var.electricOriginUrl, undefined, c.req)
 	})
 
+	app.all('/queued-messages/metadata', async (c) => {
+		c.var.electricOriginUrl.searchParams.set('table', getTableName(queuedMessages))
+		const { fragment, params } = buildWhereFragmentForOrgScopedRows(queuedMessages, c.var.authContext)
+		c.var.electricOriginUrl.searchParams.set('columns', 'id,session_id,status')
+		applyWhereToUrl(c.var.electricOriginUrl, fragment, params)
+		return proxyElectricResponseWithRuntime(config, c.var.electricOriginUrl, undefined, c.req)
+	})
+
 	app.all('/task-organization-acls', async (c) => {
 		c.var.electricOriginUrl.searchParams.set('table', getTableName(taskOrganizationAcl))
 		const { fragment, params } = buildWhereFragmentForOrgScopedRows(taskOrganizationAcl, c.var.authContext)

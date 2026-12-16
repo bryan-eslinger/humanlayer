@@ -31,6 +31,7 @@ import { providerLoginRequests } from './tables/provider-login-requests'
 import { publicCommentUndoAuthorizations } from './tables/public-comment-undo-authorizations'
 import { pullRequestSessions } from './tables/pull-request-sessions'
 import { pullRequests } from './tables/pull-requests'
+import { queueOperations } from './tables/queue-operations'
 import { queuedMessages } from './tables/queued-messages'
 import { repositoryLocationsForUserForHost } from './tables/repository-locations-for-user-for-host'
 import { sessionRepositories } from './tables/session-repositories'
@@ -88,6 +89,7 @@ export * from './tables/repository-locations-for-user-for-host'
 export * from './tables/pull-requests'
 export * from './tables/public-comment-undo-authorizations'
 export * from './tables/queued-messages'
+export * from './tables/queue-operations'
 export * from './tables/session-repositories'
 export * from './tables/session-usage-events'
 export * from './tables/sessions'
@@ -158,6 +160,7 @@ export const applicationTables = [
 	codelayerAgentStateSnapshots,
 	userSettings,
 	queuedMessages,
+	queueOperations,
 	commits,
 	commitWatchWatermarks,
 	sessionUsageEvents,

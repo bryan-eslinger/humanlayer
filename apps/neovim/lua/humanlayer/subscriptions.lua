@@ -30,6 +30,7 @@ function M.release(key)
 end
 function M.connected()
   M.ready = true
+  if package.loaded['humanlayer.queue_view'] then require('humanlayer.queue_view').connected() end
   M.subscribe()
   M.reconcile_sessions()
   for id in pairs(M.diffs) do M.subscribe_diff(id) end
@@ -37,6 +38,7 @@ function M.connected()
   if package.loaded['humanlayer.artifacts'] then require('humanlayer.artifacts').connected() end
 end
 function M.disconnected()
+  if package.loaded['humanlayer.queue_view'] then require('humanlayer.queue_view').disconnected() end
   M.epoch = M.epoch + 1
   if package.loaded['humanlayer.review'] then require('humanlayer.review').disconnected() end
   if package.loaded['humanlayer.artifacts'] then require('humanlayer.artifacts').disconnected() end

@@ -2,6 +2,7 @@ local M = {}
 function M.run(action)
   local actions = {
     open = function() require('humanlayer.tree').open() end,
+    queue = function() require('humanlayer.queue_view').open() end,
     toggle = function() require('humanlayer.tree').toggle() end,
     tasks = function() require('humanlayer.pickers.tasks').open() end,
     needs_you = function() require('humanlayer.needs_you').open() end,

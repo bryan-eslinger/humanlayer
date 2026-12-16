@@ -12,7 +12,8 @@ export function useSessionQueuedMessages(sessionId: string | undefined) {
 				? q
 						.from({ msgs: queuedMessagesCollection })
 						.where(({ msgs }) => and(eq(msgs.session_id, sessionId), eq(msgs.status, 'pending')))
-						.orderBy(({ msgs }) => msgs.created_at, 'asc')
+						.orderBy(({ msgs }) => msgs.position, 'asc')
+						.orderBy(({ msgs }) => msgs.id, 'asc')
 				: undefined,
 		[queuedMessagesCollection, sessionId],
 	)

@@ -17,7 +17,7 @@ function M.render(id)
   local session = store.entities['session:' .. id]
   local header = { session and session.name:gsub('[%c]', ' ') or 'Session', detail.stale and 'Offline - showing stale data' or 'Connected',
     detail.loading and 'Loading conversation - search coverage is incomplete' or 'Complete saved history',
-    'c: compose | r: requests | [m / ]m: messages | zo / zc: activity | gs: source', '' }
+    'c: compose | r: requests | gq: queue (' .. (session and session.queuedCount or '?') .. ') | [m / ]m: messages | zo / zc: activity | gs: source', '' }
   if detail.coverage then
     header[3] = detail.coverage.history == 'complete' and 'Complete saved history' or detail.coverage.history == 'loading' and 'Loading conversation - search coverage is incomplete' or 'Could not refresh saved history. Cached text remains available.'
     header[3] = header[3] .. (detail.coverage.live == 'ready' and ' | Live updates' or ' | Live updates unavailable - saved history refreshes independently')
@@ -56,6 +56,7 @@ function M.open(id, display)
     local actions = {
       compose = { function() require('humanlayer.composer').open(id) end, 'Compose prompt' },
       requests = { function() require('humanlayer.requests').choose(id) end, 'Inspect pending requests' },
+      queue = { function() require('humanlayer.queue_view').open(id) end, 'Edit queued messages' },
       previous_message = { function() require('humanlayer.transcript_view').motion(buffer, -1) end, 'Previous message' },
       next_message = { function() require('humanlayer.transcript_view').motion(buffer, 1) end, 'Next message' },
       source = { function() require('humanlayer.markdown').toggle(buffer) end, 'Toggle Markdown source' },
@@ -67,6 +68,8 @@ function M.open(id, display)
     end
     vim.api.nvim_buf_create_user_command(buffer, 'HumanLayerSource', actions.source[1], {})
     vim.api.nvim_buf_create_user_command(buffer, 'HumanLayerRequests', actions.requests[1], {})
+    vim.api.nvim_buf_create_user_command(buffer, 'HumanLayerQueue', actions.queue[1], {})
+    vim.api.nvim_buf_create_user_command(buffer, 'HumanLayerQueueDrafts', function() require('humanlayer.queue_view').recover(id) end, {})
     vim.api.nvim_buf_create_user_command(buffer, 'HumanLayerRequestDrafts', function() require('humanlayer.requests').recover(id) end, {})
     vim.api.nvim_buf_create_user_command(buffer, 'HumanLayerStop', actions.stop[1], {})
     require('humanlayer.task_actions').bind(buffer, function()

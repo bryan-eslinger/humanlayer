@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm'
-import { bigint, boolean, index, pgTable, text, uuid } from 'drizzle-orm/pg-core'
+import { bigint, boolean, index, integer, pgTable, text, uuid } from 'drizzle-orm/pg-core'
 import { createInsertSchema, createSelectSchema, createUpdateSchema } from 'drizzle-zod'
 import { uuidv7 } from 'uuidv7'
 import z from 'zod/v4'
@@ -27,6 +27,7 @@ export const queuedMessages = pgTable(
 		author_display_name: text('author_display_name'),
 		multiplayer_prompting_active: boolean('multiplayer_prompting_active'),
 		content: text('content').notNull(),
+		position: integer('position').notNull().default(0),
 		status: text('status').notNull().$type<'pending' | 'delivered'>().default('pending'),
 		deliver_on_interrupt: boolean('deliver_on_interrupt').notNull().default(false),
 		created_at: bigint('created_at', { mode: 'bigint' })
@@ -41,6 +42,13 @@ export const queuedMessages = pgTable(
 	},
 	(t) => [
 		index('queued_messages_session_status_created_at_idx').on(t.session_id, t.status, t.created_at),
+		index('queued_messages_org_session_status_position_idx').on(
+			t.organization_id,
+			t.session_id,
+			t.status,
+			t.position,
+			t.id,
+		),
 		index('queued_messages_org_owner_session_idx').on(t.organization_id, t.resource_owner_user_id, t.session_id),
 		index('queued_messages_org_task_session_idx').on(t.organization_id, t.task_id, t.session_id),
 	],

@@ -348,6 +348,37 @@ describe('continueSessionV2Procedure', async () => {
 		expect(session!.prompt).toBe(['send-explicit', 'older'].join('\n\n'))
 	})
 
+	test('legacy enqueue appends to explicit positions and continuation drains that order', async () => {
+		const sessionId = await createSessionWithStatus('running')
+		const firstId = await insertPending(sessionId, 'older', 1n)
+		const secondId = await insertPending(sessionId, 'newer', 2n)
+		await db.update(queuedMessages).set({ position: 10 }).where(eq(queuedMessages.id, firstId))
+		await db.update(queuedMessages).set({ position: 5 }).where(eq(queuedMessages.id, secondId))
+		await call(
+			continueSessionV2Procedure,
+			{ sessionId, text: 'appended', intent: 'queue' },
+			{ context: makeContext() },
+		)
+		const rows = await db
+			.select()
+			.from(queuedMessages)
+			.where(eq(queuedMessages.session_id, sessionId))
+			.orderBy(asc(queuedMessages.position))
+		expect(rows.map((message) => [message.content, message.position])).toEqual([
+			['newer', 5],
+			['older', 10],
+			['appended', 11],
+		])
+		await db.update(sessions).set({ status: 'ready_for_input' }).where(eq(sessions.id, sessionId))
+		await call(
+			continueSessionV2Procedure,
+			{ sessionId, text: 'immediate', intent: 'send' },
+			{ context: makeContext() },
+		)
+		const [session] = await db.select().from(sessions).where(eq(sessions.id, sessionId))
+		expect(session?.prompt).toBe('immediate\n\nnewer\n\nolder\n\nappended')
+	})
+
 	test("batch_mode=false: intent='queue' x ready_for_input with N pending -> only new text sent, pending stays pending", async () => {
 		const oatUserId = `user_v2_continue_oat_${uuidv7()}`
 		await setUserBatchDelivery(oatUserId, false)

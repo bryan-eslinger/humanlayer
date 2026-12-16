@@ -11,6 +11,7 @@ import type { Entity } from '../../bridge/src/protocol.ts'
 import type { ArtifactThread } from '../../bridge/src/services/artifacts.ts'
 import { requestEntities, type RequestDetail } from '../../bridge/src/services/attention.ts'
 import { projectHost } from '../../bridge/src/services/hosts.ts'
+import type { QueueSnapshot } from '../../bridge/src/services/queue.ts'
 import { serve } from '../../bridge/src/transport.ts'
 import { taskFixture, projectId } from '../bridge/task-fixture.ts'
 
@@ -58,6 +59,19 @@ const identity = {
 	apiOrigin: 'http://localhost:8700',
 	syncOrigin: 'http://localhost:8888',
 }
+const queueFile = join(state, 'queue.json')
+const queueState: QueueSnapshot & {
+	operations: Record<string, { changes: 'committed'; delivery: { state: 'none' } }>
+} = existsSync(queueFile)
+	? JSON.parse(readFileSync(queueFile, 'utf8'))
+	: {
+			messages: [1, 2].map((index) => ({
+				id: `00000000-0000-7000-8000-00000000000${index}`,
+				content: 'Identical summary',
+				baseline: `baseline-${index}`,
+			})),
+			operations: {},
+		}
 let snapshots: Snapshots
 const artifactFile = join(state, 'artifact-comments.json')
 const artifactRows: ArtifactThread[] = existsSync(artifactFile) ? JSON.parse(readFileSync(artifactFile, 'utf8')) : []
@@ -376,6 +390,56 @@ const registry = createHandlers(
 				if (request.id === 'request-lost') process.exit(0)
 				publishOverview?.()
 				return 'resolved'
+			},
+		},
+		queue: {
+			read: async () => {
+				record('queue-read')
+				return { messages: queueState.messages }
+			},
+			write: async (input) => {
+				record(`queue-write:${input.operationId}`)
+				appendFileSync(join(state, 'queue-payloads.jsonl'), `${JSON.stringify(input)}\n`)
+				const prior = queueState.operations[input.operationId]
+				if (prior) return { kind: 'accepted', result: prior }
+				for (const change of input.changes) {
+					const message = queueState.messages.find((message) => message.id === change.id)
+					if (change.type !== 'create' && (!message || message.baseline !== change.expected))
+						return { kind: 'rejected', reason: 'The message changed.' }
+				}
+				for (const change of input.changes) {
+					if (change.type === 'delete')
+						queueState.messages = queueState.messages.filter((message) => message.id !== change.id)
+					else if (change.type === 'create')
+						queueState.messages.push({
+							id: change.id,
+							content: change.content,
+							baseline: change.content,
+						})
+					else {
+						const message = queueState.messages.find((message) => message.id === change.id)
+						if (message) {
+							if (message.content !== change.content) message.baseline = change.content
+							message.content = change.content
+						}
+					}
+				}
+				if (input.order)
+					queueState.messages.sort(
+						(a, b) => input.order!.desiredIds.indexOf(a.id) - input.order!.desiredIds.indexOf(b.id),
+					)
+				const result = { changes: 'committed' as const, delivery: { state: 'none' as const } }
+				queueState.operations[input.operationId] = result
+				writeFileSync(queueFile, JSON.stringify(queueState))
+				if (
+					input.changes.some((change) => change.type !== 'delete' && change.content === 'Queue response loss')
+				)
+					process.exit(0)
+				return { kind: 'accepted', result }
+			},
+			operation: async (input) => {
+				record(`queue-lookup:${input.operationId}`)
+				return { result: queueState.operations[input.operationId] ?? null }
 			},
 		},
 	},

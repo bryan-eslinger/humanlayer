@@ -4,6 +4,7 @@ import { createArtifacts, type ArtifactSource, type ArtifactCommentSource } from
 import { createDiffs, type DiffSource } from './services/diffs.ts'
 import { createOrchestrator, type OrchestratorSource } from './services/orchestrator.ts'
 import { createOverview, type OverviewSource } from './services/overview.ts'
+import { createQueue, type QueueSource } from './services/queue.ts'
 import { createRequests, type RequestSource } from './services/requests.ts'
 import { createReviews, type ReviewSource } from './services/reviews.ts'
 import { createSessions, type SessionSource } from './services/sessions.ts'
@@ -13,6 +14,7 @@ export interface Backend {
 	initialize(input: unknown): Promise<Identity>
 	source: OverviewSource
 	sessions?: SessionSource
+	queue?: QueueSource
 	requests?: RequestSource
 	tasks?: TaskSource
 	diffs?: DiffSource
@@ -27,6 +29,12 @@ export interface Backend {
 export function createHandlers(backend: Backend, notify: (method: string, params: unknown) => void | Promise<void>) {
 	let ready = false
 	let accountId = ''
+	const queue = backend.queue && createQueue(backend.queue, (event) => notify('queue.event', event))
+	const requireQueue = () => {
+		requireReady()
+		if (!queue) throw new ProtocolError(-32603, 'Could not open the queue. Rebuild the bridge.')
+		return queue
+	}
 	const orchestrator =
 		backend.orchestrator && createOrchestrator(backend.orchestrator, backend.orchestratorPrompt ?? '')
 	const requireOrchestrator = () => {
@@ -83,6 +91,7 @@ export function createHandlers(backend: Backend, notify: (method: string, params
 			(event) => notify('session.event', event),
 			(error) => {
 				ready = false
+				queue?.closeAll()
 				reviews?.clear()
 				artifacts?.clear()
 				tasks?.clear()
@@ -159,6 +168,11 @@ export function createHandlers(backend: Backend, notify: (method: string, params
 				return null
 			},
 			'session.open': (input: unknown) => requireSessions().open(input),
+			'queue.open': (input: unknown) => requireQueue().open(input),
+			'queue.close': (input: unknown) => requireQueue().close(input),
+			'queue.read': (input: unknown) => requireQueue().read(input),
+			'queue.write': (input: unknown) => requireQueue().write(input),
+			'queue.operation': (input: unknown) => requireQueue().operation(input),
 			'orchestrator.validate': (input: unknown) => requireOrchestrator().validate(input),
 			'orchestrator.instructions': (input: unknown) => requireOrchestrator().instructions(input),
 			'artifact.subscribe': (input: unknown) => requireArtifacts().subscribe(input),
@@ -204,6 +218,7 @@ export function createHandlers(backend: Backend, notify: (method: string, params
 				return requests.respond(input)
 			},
 			'bridge.shutdown': () => {
+				queue?.closeAll()
 				ready = false
 				reviews?.clear()
 				artifacts?.clear()
@@ -215,6 +230,7 @@ export function createHandlers(backend: Backend, notify: (method: string, params
 			},
 		},
 		close: () => {
+			queue?.closeAll()
 			ready = false
 			reviews?.clear()
 			artifacts?.clear()

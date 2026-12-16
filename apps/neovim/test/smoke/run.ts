@@ -86,6 +86,8 @@ try {
 				'smoke',
 				'conversation-restore',
 				'request-restore',
+				'queue',
+				'queue-restore',
 				'launch',
 				'launch-restore',
 				'diff',
@@ -126,6 +128,10 @@ try {
 		assert(events.filter((event) => event.startsWith('start:')).length >= 3)
 		verifyConversation(events)
 		await verifyRequests(events, state)
+		const queueWrites = events.filter((event) => event.startsWith('queue-write:'))
+		assert.equal(queueWrites.length, 3, 'Independent text, staged list, and lost-response text each dispatch once')
+		assert.equal(new Set(queueWrites).size, 3, 'Restarts and lookup cannot replay queue writes')
+		assert.equal(events.filter((event) => event.startsWith('queue-lookup:')).length, 1)
 		verifyLaunch(events)
 		verifyReview(events)
 		await verifyArtifactReview(events, state)

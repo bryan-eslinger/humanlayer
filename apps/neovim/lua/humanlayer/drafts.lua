@@ -4,11 +4,12 @@ local function kind(session)
   if session:match('^review:') then return 'review' end
   if session:match('^association:') then return 'association' end
   if session:match('^request:') then return 'request' end
+  if session:match('^queue:') or session:match('^queue%-message:') then return 'queue' end
   return 'message'
 end
 local function payload(draft)
   return { text = draft.text, outcome = draft.outcome, submitted = draft.submitted, review = draft.review,
-    association = draft.association, orchestrator = draft.orchestrator, submission = draft.submission, request = draft.request }
+    association = draft.association, orchestrator = draft.orchestrator, submission = draft.submission, request = draft.request, queue = draft.queue }
 end
 local function signature(draft) return vim.json.encode(payload(draft)) end
 local outcomes = { pending = true, unknown = true, rejected = true, queued = true, continued = true, saved = true }
@@ -19,9 +20,10 @@ local function fields(value, allowed)
   end
 end
 local function validate(value, expected)
-  fields(value, { text = 'string', outcome = 'string', submitted = 'string', review = 'table', association = 'boolean', orchestrator = 'table', submission = 'table', request = 'table' })
+  fields(value, { text = 'string', outcome = 'string', submitted = 'string', review = 'table', association = 'boolean', orchestrator = 'table', submission = 'table', request = 'table', queue = 'table' })
   assert(type(value.text) == 'string')
   assert(value.outcome == nil or outcomes[value.outcome])
+  if expected == 'queue' then require('humanlayer.queue_edit').validate(value.queue) else assert(value.queue == nil) end
   if expected == 'request' then
     require('humanlayer.request_response').validate(value.request)
   else assert(value.request == nil) end
@@ -79,7 +81,7 @@ function M.list(context, session)
   for _, record in pairs(records) do if record.parent and records[record.parent] then parents[record.parent] = true end end
   local heads = {}
   for id, record in pairs(records) do
-    if not parents[id] and (record.text ~= '' or record.request or record.association or record.submitted or (record.review and record.outcome ~= 'saved')) then table.insert(heads, record) end
+    if not parents[id] and (record.text ~= '' or record.queue or record.request or record.association or record.submitted or (record.review and record.outcome ~= 'saved')) then table.insert(heads, record) end
   end
   table.sort(heads, function(a, b) if a.time ~= b.time then return a.time > b.time end return a.id > b.id end)
   return heads
@@ -88,7 +90,7 @@ function M.new(context, session, record)
   local draft = { context = vim.deepcopy(context), session = session, parent = record and record.id,
     draftId = record and record.draftId or paths.id(), text = record and record.text or '',
     outcome = record and record.outcome, submitted = record and record.submitted, review = record and record.review,
-    association = record and record.association, orchestrator = record and record.orchestrator, submission = record and record.submission, request = record and record.request }
+    association = record and record.association, orchestrator = record and record.orchestrator, submission = record and record.submission, request = record and record.request, queue = record and record.queue }
   if record and record.kind then draft.saved_signature = signature(draft) end
   return draft
 end

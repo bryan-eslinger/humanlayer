@@ -54,7 +54,7 @@ function M.request(method, params, callback)
     done = true
     timer:stop(); timer:close()
     M.pending[finish] = nil
-    if epoch == M.epoch or method:match('^review%.') or method == 'session.sendPrompt' or method == 'request.respond' or method == 'tasks.create' or method == 'tasks.rename' or method == 'tasks.archive' or method == 'session.interrupt' then callback(err, result) end
+    if epoch == M.epoch or method:match('^review%.') or method == 'queue.write' or method == 'session.sendPrompt' or method == 'request.respond' or method == 'tasks.create' or method == 'tasks.rename' or method == 'tasks.archive' or method == 'session.interrupt' then callback(err, result) end
   end
   M.pending[finish] = true
   timer:start(20000, 0, vim.schedule_wrap(function()
@@ -91,6 +91,7 @@ start = function()
         elseif method == 'diff.event' then require('humanlayer.subscriptions').diff_event(params)
         elseif method == 'review.event' then require('humanlayer.review').event(params)
         elseif method == 'artifact.event' then require('humanlayer.artifacts').event(params)
+        elseif method == 'queue.event' then require('humanlayer.queue_view').event(params)
         elseif method == 'bridge.disconnected' then
           M.failed({ code = params.state == 'auth-required' and -32001 or -32000 })
         end

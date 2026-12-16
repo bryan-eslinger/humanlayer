@@ -344,4 +344,16 @@ describe('daemon/sessions/update interrupt drain (deliver_on_interrupt)', async 
 		const [updated] = await db.select().from(sessions).where(eq(sessions.id, session.id))
 		expect(updated?.status).toBe('ready_for_input')
 	})
+
+	for (const status of ['interrupted', 'ready_for_input'] as const) {
+		test(`${status} drains explicit position order, not timestamps`, async () => {
+			const session = await createSession()
+			const older = await seedQueuedMessage(session.id, 'older', { minutesAgo: 2, deliverOnInterrupt: true })
+			await seedQueuedMessage(session.id, 'newer', { minutesAgo: 1, deliverOnInterrupt: true })
+			await db.update(queuedMessages).set({ position: 1 }).where(eq(queuedMessages.id, older))
+			await call(updateSessionProcedure, { sessionId: session.id, status }, createDaemonContext())
+			const [updated] = await db.select().from(sessions).where(eq(sessions.id, session.id))
+			expect(updated?.prompt).toBe('newer\n\nolder')
+		})
+	}
 })

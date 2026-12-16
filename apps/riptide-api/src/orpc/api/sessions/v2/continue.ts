@@ -1,8 +1,9 @@
+import { enqueue, drain } from '@humanlayer/db/server/queue-operations'
 import { conversationEvents } from '@humanlayer/db/tables/conversation-events'
 import { queuedMessages } from '@humanlayer/db/tables/queued-messages'
 import { sessions } from '@humanlayer/db/tables/sessions'
 import { userSettings } from '@humanlayer/db/tables/user-settings'
-import { and, asc, eq, inArray, sql } from 'drizzle-orm'
+import { and, eq, inArray, sql } from 'drizzle-orm'
 import { Clock, Effect } from 'effect'
 import { uuidv7 } from 'uuidv7'
 
@@ -78,8 +79,8 @@ export const continueSessionV2Procedure = effectOrpcBaseOrganizationRequired.ses
 					// sessions.update delivers the flagged row with attribution when the
 					// daemon reports 'interrupted'.
 					if (intent === 'interrupt_and_send' && isSessionActive(session.status)) {
-						yield* tx.query(
-							tx.client.insert(queuedMessages).values({
+						yield* tx.run(() =>
+							enqueue(tx.client, {
 								id: messageId ?? uuidv7(),
 								session_id: sessionId,
 								task_id: session.task_id,
@@ -117,8 +118,8 @@ export const continueSessionV2Procedure = effectOrpcBaseOrganizationRequired.ses
 						(intent === 'queue' || intent === 'send') && isSessionActive(session.status)
 
 					if (shouldEnqueueMessage) {
-						yield* tx.query(
-							tx.client.insert(queuedMessages).values({
+						yield* tx.run(() =>
+							enqueue(tx.client, {
 								id: messageId ?? uuidv7(),
 								session_id: sessionId,
 								task_id: session.task_id,
@@ -159,25 +160,8 @@ export const continueSessionV2Procedure = effectOrpcBaseOrganizationRequired.ses
 					const batchDelivery = userSettingsRow?.prefer_batch_queue_delivery ?? true
 
 					const pending = batchDelivery
-						? yield* tx.query(
-								tx.client
-									.select({
-										id: queuedMessages.id,
-										content: queuedMessages.content,
-										user_id: queuedMessages.user_id,
-										author_display_name: queuedMessages.author_display_name,
-										multiplayer_prompting_active: queuedMessages.multiplayer_prompting_active,
-									})
-									.from(queuedMessages)
-									.where(
-										and(
-											eq(queuedMessages.organization_id, organizationId),
-											eq(queuedMessages.resource_owner_user_id, session.resource_owner_user_id),
-											eq(queuedMessages.session_id, sessionId),
-											eq(queuedMessages.status, 'pending'),
-										),
-									)
-									.orderBy(asc(queuedMessages.created_at)),
+						? yield* tx.run(() =>
+								drain(tx.client, { sessionId, organizationId, mode: 'completion', batch: true }),
 							)
 						: []
 

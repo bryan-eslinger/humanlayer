@@ -92,11 +92,20 @@ export function overviewSource(
 			const tasks = new Shape(`${config.syncOrigin}/v2/tasks`)
 			const sessions = new Shape(`${config.syncOrigin}/v2/sessions`)
 			const approvals = attention ? new Shape(`${config.syncOrigin}/v2/approvals`) : undefined
+			const queue = new Shape(`${config.syncOrigin}/v2/queued-messages/metadata`)
 			let projects: Row[] | undefined
 			let hostEntities: Entity[] = []
 			const flush = () => {
 				if (!signal.aborted && projects && tasks.ready && sessions.ready && (!approvals || approvals.ready)) {
 					const entities = normalize(projects, tasks.current(), sessions.current(), accountId)
+					if (queue.ready) {
+						const counts = new Map<string, number>()
+						for (const row of queue.current())
+							if (row.status === 'pending' && typeof row.session_id === 'string')
+								counts.set(row.session_id, (counts.get(row.session_id) ?? 0) + 1)
+						for (const entity of entities)
+							if (entity.kind === 'session') entity.queuedCount = counts.get(entity.id) ?? 0
+					}
 					const requests = projectRequests(approvals?.current() ?? [], entities)
 					attention?.(requests)
 					publish([...entities, ...requestEntities(requests), ...hostEntities])
@@ -120,7 +129,7 @@ export function overviewSource(
 				}
 			}
 			try {
-				const followers = [followShape(tasks), followShape(sessions), followProjects()]
+				const followers = [followShape(tasks), followShape(sessions), followShape(queue), followProjects()]
 				if (approvals) followers.push(followShape(approvals))
 				if (hosts)
 					followers.push(

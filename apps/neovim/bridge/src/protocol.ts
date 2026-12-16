@@ -42,6 +42,7 @@ export type Entity =
 			hostId: string
 			activity?: string
 			lastActivityAt?: number
+			queuedCount?: number
 	  }
 	| {
 			kind: 'request'

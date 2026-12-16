@@ -1,3 +1,4 @@
+import { lockQueueSession } from '@humanlayer/db/server/queue-operations'
 import { queuedMessages } from '@humanlayer/db/tables/queued-messages'
 import { sessions } from '@humanlayer/db/tables/sessions'
 import { and, eq } from 'drizzle-orm'
@@ -32,6 +33,7 @@ export const updateQueuedMessageEffectProcedure = effectOrpcBaseOrganizationRequ
 		const updateResult = yield* postgres
 			.transaction((tx) =>
 				Effect.gen(function* () {
+					yield* tx.run(() => lockQueueSession(tx.client, { sessionId: input.sessionId, organizationId }))
 					const [session] = yield* tx.query(
 						tx.client
 							.select({

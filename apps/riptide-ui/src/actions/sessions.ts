@@ -820,11 +820,17 @@ export function createSessionV2Actions(
 			// short-circuits without calling mutationFn when mutations.length === 0.
 			if (intent === 'queue') {
 				const session = sessionsCollection.state.get(sessionId)
+				let position = 0
+				for (const message of queuedMessagesCollection.state.values()) {
+					if (message.session_id === sessionId && message.status === 'pending')
+						position = Math.max(position, message.position + 1)
+				}
 				queuedMessagesCollection.insert({
 					id: messageId,
 					session_id: sessionId,
 					content: text,
 					status: 'pending',
+					position,
 					deliver_on_interrupt: false,
 					task_id: session?.task_id ?? null,
 					organization_id: organizationId,

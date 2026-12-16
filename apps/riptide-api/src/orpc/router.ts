@@ -176,6 +176,11 @@ import {
 } from './api/sessions/queued-messages.effect'
 import { sendNowQueuedMessageEffectProcedure } from './api/sessions/queued-messages.send-now.effect'
 import { updateQueuedMessageEffectProcedure } from './api/sessions/queued-messages.update.effect'
+import {
+	readQueueProcedure,
+	writeQueueProcedure,
+	queueOperationProcedure,
+} from './api/sessions/queued-messages.write.effect'
 import { updateSessionApiProcedure } from './api/sessions/update'
 import { updateSessionStatusProcedure } from './api/sessions/update-status'
 import { continueSessionV2Procedure } from './api/sessions/v2/continue'
@@ -414,6 +419,9 @@ export const apiRouter = os.router({
 			list: listSessionEventsProcedure,
 		},
 		queuedMessages: {
+			read: readQueueProcedure,
+			write: writeQueueProcedure,
+			operation: queueOperationProcedure,
 			create: createQueuedMessageEffectProcedure,
 			update: updateQueuedMessageEffectProcedure,
 			delete: deleteQueuedMessageEffectProcedure,

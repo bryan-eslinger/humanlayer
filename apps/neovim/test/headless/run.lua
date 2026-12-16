@@ -23,6 +23,10 @@ local function run()
     dofile(assert(vim.env.HUMANLAYER_TEST_SPEC) .. '/conversation_restore_spec.lua')
   elseif vim.env.HUMANLAYER_TEST_SUITE == 'request-restore' then
     dofile(assert(vim.env.HUMANLAYER_TEST_SPEC) .. '/request_restore_spec.lua')
+  elseif vim.env.HUMANLAYER_TEST_SUITE == 'queue' then
+    dofile(assert(vim.env.HUMANLAYER_TEST_SPEC) .. '/queue_smoke_spec.lua')
+  elseif vim.env.HUMANLAYER_TEST_SUITE == 'queue-restore' then
+    dofile(assert(vim.env.HUMANLAYER_TEST_SPEC) .. '/queue_restore_spec.lua')
   elseif vim.env.HUMANLAYER_TEST_SUITE == 'launch' then
     dofile(assert(vim.env.HUMANLAYER_TEST_SPEC) .. '/launch_smoke_spec.lua')
   elseif vim.env.HUMANLAYER_TEST_SUITE == 'launch-restore' then
@@ -51,6 +55,7 @@ local function run()
     dofile(assert(vim.env.HUMANLAYER_TEST_SPEC) .. '/transcript_view_spec.lua')
     dofile(assert(vim.env.HUMANLAYER_TEST_SPEC) .. '/attention_spec.lua')
     dofile(assert(vim.env.HUMANLAYER_TEST_SPEC) .. '/request_spec.lua')
+    dofile(assert(vim.env.HUMANLAYER_TEST_SPEC) .. '/queue_spec.lua')
     dofile(assert(vim.env.HUMANLAYER_TEST_SPEC) .. '/management_spec.lua')
     dofile(assert(vim.env.HUMANLAYER_TEST_SPEC) .. '/diff_spec.lua')
     dofile(assert(vim.env.HUMANLAYER_TEST_SPEC) .. '/comments_spec.lua')
