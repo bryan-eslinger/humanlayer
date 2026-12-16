@@ -7,6 +7,7 @@ import { createOverview, type OverviewSource } from './services/overview.ts'
 import { createQueue, type QueueSource } from './services/queue.ts'
 import { createRequests, type RequestSource } from './services/requests.ts'
 import { createReviews, type ReviewSource } from './services/reviews.ts'
+import { createSearch, type SearchSource } from './services/search.ts'
 import { createSessions, type SessionSource } from './services/sessions.ts'
 import { createTasks, type TaskSource } from './services/tasks.ts'
 
@@ -24,6 +25,7 @@ export interface Backend {
 	artifactComments?: ArtifactCommentSource
 	orchestrator?: OrchestratorSource
 	orchestratorPrompt?: string
+	search?: SearchSource
 }
 
 export function createHandlers(backend: Backend, notify: (method: string, params: unknown) => void | Promise<void>) {
@@ -122,6 +124,24 @@ export function createHandlers(backend: Backend, notify: (method: string, params
 	const requireReady = () => {
 		if (!ready) throw new ProtocolError(-32001, 'Connect your CLI account before browsing tasks')
 	}
+	const search =
+		backend.search &&
+		backend.snapshots &&
+		createSearch(
+			backend.search,
+			backend.snapshots,
+			() => sessions?.overlay() ?? [],
+			(event) => notify('search.event', event),
+		)
+	const requireSearch = () => {
+		requireReady()
+		if (!search)
+			throw new ProtocolError(
+				-32603,
+				'Could not search content. Install matching bridge files and restart Neovim.',
+			)
+		return search
+	}
 	const requireSessions = () => {
 		requireReady()
 		if (!sessions)
@@ -131,6 +151,7 @@ export function createHandlers(backend: Backend, notify: (method: string, params
 	return {
 		handlers: {
 			'bridge.initialize': async (input: unknown) => {
+				search?.clear()
 				const params = object(input)
 				if (params.protocolVersion !== PROTOCOL_VERSION) {
 					throw new ProtocolError(
@@ -168,6 +189,12 @@ export function createHandlers(backend: Backend, notify: (method: string, params
 				return null
 			},
 			'session.open': (input: unknown) => requireSessions().open(input),
+			'search.start': (input: unknown) => requireSearch().start(input),
+			'search.cancel': (input: unknown) => {
+				search?.cancel(input)
+				return null
+			},
+			'search.open': (input: unknown) => requireSearch().open(input),
 			'queue.open': (input: unknown) => requireQueue().open(input),
 			'queue.close': (input: unknown) => requireQueue().close(input),
 			'queue.read': (input: unknown) => requireQueue().read(input),
@@ -218,6 +245,7 @@ export function createHandlers(backend: Backend, notify: (method: string, params
 				return requests.respond(input)
 			},
 			'bridge.shutdown': () => {
+				search?.clear()
 				queue?.closeAll()
 				ready = false
 				reviews?.clear()
@@ -230,6 +258,7 @@ export function createHandlers(backend: Backend, notify: (method: string, params
 			},
 		},
 		close: () => {
+			search?.clear()
 			queue?.closeAll()
 			ready = false
 			reviews?.clear()

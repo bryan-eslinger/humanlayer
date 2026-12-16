@@ -9,6 +9,7 @@ import { hostSource } from './adapters/hosts.ts'
 import { orchestratorSource } from './adapters/orchestrator.ts'
 import { overviewSource } from './adapters/overview.ts'
 import { queueSource } from './adapters/queue.ts'
+import { searchSource } from './adapters/search.ts'
 import { sessionSource } from './adapters/sessions.ts'
 import { snapshotStore, type Snapshots } from './adapters/snapshots.ts'
 import { taskSource } from './adapters/tasks.ts'
@@ -22,6 +23,7 @@ import type { OverviewSource } from './services/overview.ts'
 import type { QueueSource } from './services/queue.ts'
 import type { RequestSource } from './services/requests.ts'
 import type { ReviewSource } from './services/reviews.ts'
+import type { SearchSource } from './services/search.ts'
 import type { SessionSource } from './services/sessions.ts'
 import type { TaskSource } from './services/tasks.ts'
 import { serve } from './transport.ts'
@@ -38,6 +40,7 @@ let artifacts: ArtifactSource
 let artifactComments: ArtifactCommentSource
 let orchestrator: OrchestratorSource
 let attention: RequestDetail[] = []
+let search: SearchSource
 const registry = createHandlers(
 	{
 		async initialize(input) {
@@ -63,6 +66,7 @@ const registry = createHandlers(
 			reviews = reviewSource(config, auth.token, identity.accountId)
 			artifacts = artifactSource(config, auth.token)
 			artifactComments = artifactCommentSource(config, auth.token)
+			search = searchSource(config, auth.token, artifacts, diffs, () => snapshots)
 			orchestrator = orchestratorSource(config, auth.token, identity.accountId)
 			requests = approvalSource(config, auth.token, (id) => attention.find((request) => request.id === id))
 			return identity
@@ -91,6 +95,12 @@ const registry = createHandlers(
 			read: (...args) => queue.read(...args),
 			write: (input) => queue.write(input),
 			operation: (input) => queue.operation(input),
+		},
+		search: {
+			saved: (...args) => search.saved(...args),
+			captures: (...args) => search.captures(...args),
+			authorize: (...args) => search.authorize(...args),
+			sessionTask: (...args) => search.sessionTask(...args),
 		},
 		requests: {
 			get: (id) => requests?.get(id),

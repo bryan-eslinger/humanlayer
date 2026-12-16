@@ -167,6 +167,7 @@ import { undoPublicArtifactCommentContract } from './api/public/artifacts/undo-c
 import { continueSessionContract } from './api/sessions/continue'
 import { createSessionContract } from './api/sessions/create'
 import { listSessionEventsContract } from './api/sessions/events/list'
+import { searchSessionEventsContract } from './api/sessions/events/search'
 import { forkSessionContract, forkSessionV2Contract } from './api/sessions/fork'
 import { handoffSessionContract } from './api/sessions/handoff'
 import { interruptSessionContract } from './api/sessions/interrupt'
@@ -419,6 +420,7 @@ export const RiptideApiContract = {
 		multiplayerPrompting: { update: updateMultiplayerPromptingContract },
 		events: {
 			list: listSessionEventsContract,
+			search: searchSessionEventsContract,
 		},
 		queuedMessages: {
 			read: readQueueContract,

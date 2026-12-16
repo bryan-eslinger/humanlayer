@@ -1,3 +1,5 @@
+import { conversationText } from '@humanlayer/riptide-api-contract/lib/content-search'
+
 import type { SemanticEvent } from '../protocol.ts'
 
 export type ConversationRow = Record<string, unknown>
@@ -27,12 +29,12 @@ export function projectConversation(rows: ConversationRow[]): SemanticEvent[] {
 					kind: 'toolCall',
 					toolUseId: string(row.tool_call_id),
 					name: string(row.tool_name),
-					inputText:
-						typeof row.tool_input_json === 'string'
-							? row.tool_input_json
-							: row.tool_input_json == null
-								? ''
-								: JSON.stringify(row.tool_input_json, null, 2),
+					inputText: conversationText({
+						event_type: 'tool_call',
+						content: null,
+						tool_input_json: row.tool_input_json,
+						tool_result_content: null,
+					}).content,
 				})
 				break
 			case 'tool_result':

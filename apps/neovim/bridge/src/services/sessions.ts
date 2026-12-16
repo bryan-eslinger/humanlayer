@@ -40,6 +40,11 @@ export function createSessions(
 		active.delete(sessionId)
 	}
 	return {
+		overlay() {
+			return [...active].flatMap(([sessionId, entry]) =>
+				(entry.projection ?? []).map((event) => ({ sessionId, event })),
+			)
+		},
 		open(input: unknown) {
 			const sessionId = text(object(input).sessionId)
 			if (Buffer.byteLength(sessionId) > 1024)

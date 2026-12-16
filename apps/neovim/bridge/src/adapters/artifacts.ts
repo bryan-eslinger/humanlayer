@@ -30,21 +30,24 @@ export function artifactSource(config: Config, token: () => Promise<string>): Ar
 				if (page.rows.length < 1000) return rows
 			}
 		},
-		async content(artifact, versionId) {
+		async content(artifact, versionId, signal) {
 			const api = await client()
+			const readOptions = () => ({
+				signal: signal ? AbortSignal.any([signal, options().signal]) : options().signal,
+			})
 			if (versionId) {
-				const result = await api.artifacts.versions.get({ artifactId: artifact.id, versionId }, options())
+				const result = await api.artifacts.versions.get({ artifactId: artifact.id, versionId }, readOptions())
 				return result.content
 			}
 			// Fetch a new signed link on every read, including a retry after expiration. Never attach CLI credentials to storage requests.
 			for (let attempt = 0; attempt < 2; attempt++) {
 				const result = await api.artifacts.get(
 					{ taskId: artifact.taskId, fileName: artifact.fileName },
-					options(),
+					readOptions(),
 				)
 				if (result.storageType === 'postgres') return result.content
 				const response = await fetch(safeArtifactUrl(result.downloadUrl), {
-					signal: options().signal,
+					signal: readOptions().signal,
 					credentials: 'omit',
 					redirect: 'error',
 				})

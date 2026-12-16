@@ -164,6 +164,7 @@ import { undoPublicArtifactCommentProcedure } from './api/public/artifacts/undo-
 import { continueSessionProcedure } from './api/sessions/continue'
 import { createSessionProcedure } from './api/sessions/create'
 import { listSessionEventsProcedure } from './api/sessions/events/list.effect'
+import { searchSessionEventsProcedure } from './api/sessions/events/search.effect'
 import { forkSessionProcedure, forkSessionV2Procedure } from './api/sessions/fork'
 import { handoffSessionProcedure } from './api/sessions/handoff'
 import { interruptSessionProcedure } from './api/sessions/interrupt'
@@ -417,6 +418,7 @@ export const apiRouter = os.router({
 		multiplayerPrompting: { update: updateMultiplayerPromptingEffectProcedure },
 		events: {
 			list: listSessionEventsProcedure,
+			search: searchSessionEventsProcedure,
 		},
 		queuedMessages: {
 			read: readQueueProcedure,

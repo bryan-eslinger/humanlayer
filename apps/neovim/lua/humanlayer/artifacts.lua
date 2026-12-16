@@ -91,10 +91,10 @@ function M.comment(buf, first, last)
   local finish = start + #table.concat(vim.list_slice(lines, first, last), '\n')
   request('artifact.freeze', { handle = capture.handle, start = start, ['end'] = finish }, function(metadata) require('humanlayer.comments').edit(metadata) end)
 end
-function M.retained(capture)
+function M.retained(capture, mode)
   local key = require('humanlayer.state_paths').scope(store().context) .. ':' .. capture.handle
   local buf = M.buffers[key]
-  if buf and vim.api.nvim_buf_is_valid(buf) then require('humanlayer.views').content(buf); return buf end
+  if buf and vim.api.nvim_buf_is_valid(buf) then require('humanlayer.views').content(buf, mode); return buf end
   buf = require('humanlayer.views').buffer('humanlayer://artifact/' .. key)
   M.buffers[key] = buf
   local lines = vim.split(capture.content, '\n', { plain = true })
@@ -128,7 +128,7 @@ function M.retained(capture)
       vim.notify(#matches > 0 and table.concat(matches, '\n') or 'No saved artifact threads')
     end)
   end, {})
-  require('humanlayer.views').content(buf)
+  require('humanlayer.views').content(buf, mode)
   local function label()
     if not vim.api.nvim_buf_is_valid(buf) then return end
     local stale = store().state ~= 'ready' or not vim.deep_equal(vim.b[buf].humanlayer_artifact_context, store().context)

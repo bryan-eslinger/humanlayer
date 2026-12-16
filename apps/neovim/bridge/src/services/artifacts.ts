@@ -15,7 +15,7 @@ export interface Artifact {
 }
 export interface ArtifactSource {
 	list(taskId: string, signal?: AbortSignal): Promise<Artifact[]>
-	content(artifact: Artifact, versionId?: string): Promise<string>
+	content(artifact: Artifact, versionId?: string, signal?: AbortSignal): Promise<string>
 	external(artifact: Artifact): Promise<string>
 	versions(artifactId: string): Promise<{ archived: { id: string; label: string }[] }>
 }

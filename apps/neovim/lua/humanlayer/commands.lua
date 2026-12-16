@@ -1,6 +1,10 @@
 local M = {}
 function M.run(action)
   local actions = {
+    search = function() require('humanlayer.pickers.content').open() end,
+    search_conversations = function() require('humanlayer.pickers.content').open('conversation') end,
+    search_artifacts = function() require('humanlayer.pickers.content').open('artifacts') end,
+    search_code = function() require('humanlayer.pickers.content').open('code') end,
     open = function() require('humanlayer.pickers.tasks').open() end,
     tree = function() require('humanlayer.tree').open() end,
     queue = function() require('humanlayer.queue_view').open() end,

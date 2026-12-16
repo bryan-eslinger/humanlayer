@@ -53,6 +53,10 @@ NAVIGATION AND ACTIONS                                 *humanlayer-commands*
 :HumanLayer sessions      Find sessions and open directly
 :HumanLayer artifacts     Choose task, then find artifact destinations
 :HumanLayer changes       Choose task, then find captured changed files
+:HumanLayer search        Choose conversation/artifact/captured-code content
+:HumanLayer search_conversations  Search saved and available live conversation text
+:HumanLayer search_artifacts      Search captured text artifacts
+:HumanLayer search_code           Search captured changed files, not a repository
 :HumanLayer requests      Inspect a pending request directly
 :HumanLayer queues        Open a session's native queue list
 :HumanLayer threads       Choose task, then open a specific review thread
@@ -71,6 +75,12 @@ Public Lua actions use these same names: require('humanlayer').tasks(), etc.
 Telescope uses normal fuzzy filtering and destination previews, not content search. Session Enter reuses the associated HumanLayer area; unrelated editor windows remain unchanged. Ctrl-X / Ctrl-V / Ctrl-T deliberately open sessions in horizontal/vertical splits or tabs. Switching sessions retains drafts, source mode, reading anchors, and native fold choices. Artifact/changed-file previews use task-scoped metadata only; content loads on explicit selection through existing capture views. No picker selection or preview launches a workflow or sends a message.
 
 Needs you is a Telescope picker with separate unread, request, and failed/stalled entries. Requests open their inspected response view; the other entries open the originating session. Reading clears unread only. The tree/transcript show a passive total counting all these categories. Optional statusline integration: require('humanlayer').status(), which never starts networking. Arrival never produces a popup, sound, or focus change.
+
+Content search is separate from fuzzy destination finding. It defaults to the current conversation/artifact/diff task, or asks for a task. Ctrl-A explicitly broadens to accessible tasks or narrows back. Scope, source, case policy, and loading/partial/unavailable coverage remain visible with no matches. Queries debounce 150 ms; prompt/scope changes and close cancel old reads. ignorecase/smartcase choose case sensitivity per query. Server and bridge share Unicode simple folding without normalization or multi-character expansion: Kelvin sign matches k; sharp s does not match ss; dotted capital I does not match i; composed/decomposed accents differ. Regex punctuation, %, _, and backslash are literal. Empty queries read no content.
+
+Saved events are authorized before deterministic event-ID paging (25 rows/page). Queries stop at 200 pages or approximately 2,000 hits; events have a 20-match cap and captures a 100-match cap. Broad capture search considers at most 1,000 tasks. Over-8-MiB, binary, visual, expired, omitted, failed, or capped content reports incomplete coverage. Live partials are separately labeled and deduplicated against saved IDs; only currently available sessions contribute. Search again for later output. This is not a full repository, historical artifact-version archive, or local conversation index.
+
+Enter reveals source-mapped event text and its fold, exact retained artifact bytes, or captured old/new diff side and line. Excerpts are never navigation anchors. Capture opening rechecks task access. Diff selection opens its own native comparison tab. Conversation split/tab actions work as in destination pickers. Search performs no backend mutations; local capture storage follows the private snapshot retention rules. Install the matching backend route and rebuilt bridge/Lua together; unavailable search never means zero matches.
 
 The drafts picker exposes concurrent heads and unconfirmed submissions without replay. Unknown-version/corrupt records appear as preserved-file diagnostics and cannot be submitted or rewritten. Its scope is the current overview's tasks/sessions; old hashed directories do not reveal removed identities. Reconnect/unarchive for overview visibility, use task/session-specific recovery commands, or inspect private storage for other historical records. It is not a global draft index across accounts or removed tasks.
 

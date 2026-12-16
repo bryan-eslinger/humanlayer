@@ -92,6 +92,7 @@ start = function()
         elseif method == 'review.event' then require('humanlayer.review').event(params)
         elseif method == 'artifact.event' then require('humanlayer.artifacts').event(params)
         elseif method == 'queue.event' then require('humanlayer.queue_view').event(params)
+        elseif method == 'search.event' then require('humanlayer.pickers.content').event(params)
         elseif method == 'bridge.disconnected' then
           M.failed({ code = params.state == 'auth-required' and -32001 or -32000 })
         end
