@@ -34,11 +34,14 @@ export function createRequests(source: RequestSource) {
 			if (
 				!['approve', 'deny', 'answer'].includes(action) ||
 				(action === 'answer' && request.requestKind !== 'question') ||
-				(request.requestKind === 'question' && action === 'approve')
+				(request.requestKind === 'question' && action !== 'answer')
 			)
 				throw new ProtocolError(-32602, 'Choose a response to this request')
 			let feedback: string | undefined
-			if (params.feedback !== undefined) feedback = text(params.feedback)
+			if (params.feedback !== undefined) {
+				if (typeof params.feedback !== 'string') throw new ProtocolError(-32602, 'Enter feedback as text')
+				feedback = params.feedback
+			}
 			let answers: { selections: string[]; text: string }[] | undefined
 			if (action === 'answer') {
 				if (request.questions.length === 0) {
@@ -60,6 +63,7 @@ export function createRequests(source: RequestSource) {
 							new Set(answer.selections).size !== answer.selections.length ||
 							(!question.multiSelect && answer.selections.length > 1) ||
 							typeof answer.text !== 'string' ||
+							(answer.selections.length > 0 && answer.text !== '') ||
 							(answer.selections.length === 0 && !answer.text.trim())
 						)
 							throw new ProtocolError(-32602, 'Choose an option or enter your own answer')

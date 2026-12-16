@@ -67,6 +67,7 @@ function M.open(id, display)
     end
     vim.api.nvim_buf_create_user_command(buffer, 'HumanLayerSource', actions.source[1], {})
     vim.api.nvim_buf_create_user_command(buffer, 'HumanLayerRequests', actions.requests[1], {})
+    vim.api.nvim_buf_create_user_command(buffer, 'HumanLayerRequestDrafts', function() require('humanlayer.requests').recover(id) end, {})
     vim.api.nvim_buf_create_user_command(buffer, 'HumanLayerStop', actions.stop[1], {})
     require('humanlayer.task_actions').bind(buffer, function()
       local session = require('humanlayer.store').entities['session:' .. id]

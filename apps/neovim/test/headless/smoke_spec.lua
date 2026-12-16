@@ -26,6 +26,7 @@ assert(tree.rows[vim.api.nvim_win_get_cursor(window)[1] - 2].key == 'task:t1')
 require('humanlayer.pickers.tasks').open()
 local picker = require('telescope.actions.state').get_current_picker(vim.api.nvim_get_current_buf())
 assert(picker)
+vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes('<Esc>', true, false, true), 'xt', false)
 require('telescope.actions').close(picker.prompt_bufnr)
 local active = store.subscription
 require('humanlayer.subscriptions').event({ subscriptionId = active.subscriptionId, generation = active.generation,
@@ -35,7 +36,7 @@ assert(vim.wait(5000, function() return not store.stale and store.subscription.g
 local before_crash = bridge.child
 before_crash.terminate()
 assert(vim.wait(5000, function() return not store.stale and bridge.child and bridge.child ~= before_crash end), 'Automatic restart failed')
-dofile(assert(vim.env.HUMANLAYER_TEST_SPEC) .. '/attention_smoke_spec.lua')
 dofile(assert(vim.env.HUMANLAYER_TEST_SPEC) .. '/conversation_smoke_spec.lua')
+dofile(assert(vim.env.HUMANLAYER_TEST_SPEC) .. '/attention_smoke_spec.lua')
 bridge.shutdown()
 assert(vim.wait(5000, function() return bridge.child == nil end), 'Owned Node child did not exit')

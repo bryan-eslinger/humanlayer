@@ -28,7 +28,7 @@ test('approve, deny, plan feedback, structured answers and fallback validate bef
 	current = { ...fixture, requestKind: 'plan' }
 	await createRequests(source).respond({ ...input, action: 'deny', feedback: 'Keep planning\nAdd tests' })
 	current = fixture
-	const answers = [{ selections: ['Unit', 'Integration'], text: 'Also lint' }]
+	const answers = [{ selections: ['Unit', 'Integration'], text: '' }]
 	await createRequests(source).respond({ ...input, action: 'answer', answers })
 	assert.deepEqual(calls.at(-1)?.[1].answers, answers)
 	for (const answers of [
@@ -36,6 +36,7 @@ test('approve, deny, plan feedback, structured answers and fallback validate bef
 		[{ selections: ['unknown'], text: '' }],
 		[{ selections: [], text: '' }],
 		[{ selections: ['Unit', 'Unit'], text: '' }],
+		[{ selections: ['Unit'], text: 'replacement must not supplement' }],
 	]) {
 		await assert.rejects(createRequests(source).respond({ ...input, action: 'answer', answers }))
 	}
@@ -44,6 +45,7 @@ test('approve, deny, plan feedback, structured answers and fallback validate bef
 	current = { ...fixture, questions: [] }
 	await createRequests(source).respond({ ...input, action: 'answer', feedback: 'Free-form answer\nwith details' })
 	await assert.rejects(createRequests(source).respond({ ...input, action: 'approve' }))
+	await assert.rejects(createRequests(source).respond({ ...input, action: 'deny' }))
 	assert.equal(calls.length, 5)
 	assert.throws(() => createRequests(source).inspect({ ...input, revision: 'obsolete' }))
 	current = undefined
@@ -125,4 +127,26 @@ test('production adapter translates questions to denial feedback, never applies 
 	} finally {
 		globalThis.fetch = original
 	}
+})
+
+test('inspection never authorizes a replacement or another-client-resolved request', async () => {
+	let current: RequestDetail | undefined = { ...fixture, requestKind: 'plan' }
+	let writes = 0
+	const service = createRequests({
+		get: () => current,
+		resolve: async () => {
+			writes++
+			return 'resolved'
+		},
+	})
+	const input = { requestId: fixture.id, revision: fixture.revision, action: 'deny', feedback: '' }
+	service.inspect(input)
+	current = { ...current, revision: 'replacement' }
+	await assert.rejects(service.respond(input), { code: -32004 })
+	current = undefined
+	await assert.rejects(service.respond(input), { code: -32004 })
+	assert.equal(writes, 0)
+	current = { ...fixture, requestKind: 'plan' }
+	assert.deepEqual(await service.respond(input), { outcome: 'resolved' })
+	assert.equal(writes, 1, 'Keep planning permits empty optional feedback')
 })

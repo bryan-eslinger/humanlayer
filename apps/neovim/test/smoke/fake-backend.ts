@@ -29,6 +29,7 @@ const pendingRequests = () =>
 	[
 		request,
 		{ ...request, id: 'request-lost' },
+		{ ...request, id: 'request-feedback', requestKind: 'tool' as const, questions: [] },
 		...created
 			.filter((row) => row.name === 'Orchestration acceptance')
 			.map((row) => ({ ...request, id: 'orchestration-approval', taskId: row.taskId, sessionId: row.sessionId })),
@@ -367,6 +368,10 @@ const registry = createHandlers(
 			get: (id) => pendingRequests().find((item) => item.id === id),
 			async resolve(request, response) {
 				record(`respond:${request.id}:${response.action}`)
+				appendFileSync(
+					join(state, 'request-payloads.jsonl'),
+					`${JSON.stringify({ id: request.id, response })}\n`,
+				)
 				writeFileSync(join(state, request.id), 'resolved')
 				if (request.id === 'request-lost') process.exit(0)
 				publishOverview?.()

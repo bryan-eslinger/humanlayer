@@ -23,8 +23,6 @@ function M.identity(identity)
     require('humanlayer.subscriptions').diffs = {}
     M.diffs = {}
     require('humanlayer.unread').reset()
-    local requests = package.loaded['humanlayer.requests']
-    if requests then requests.outcomes = {} end
     local actions = package.loaded['humanlayer.task_actions']
     if actions then actions.pending, actions.uncertain = {}, {} end
     M.diff_unavailable = {}

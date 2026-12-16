@@ -26,9 +26,18 @@ local buffer = composer.buffers[require('humanlayer.state_paths').scope(store.co
 assert(vim.wait(5000, function() return composer.entries[buffer].draft.outcome == 'queued' end))
 assert(vim.wait(5000, function() return store.conversations[id] and next(store.conversations[id].entities) ~= nil end), 'Conversation streams through ordinary session path')
 local summary = assert(store.entities['request:orchestration-approval'])
-local outcome
-require('humanlayer.requests').send(summary, { action = 'answer', answers = { { selections = {}, text = 'Acceptance answer' } } }, function(result) outcome = result end)
-assert(vim.wait(5000, function() return outcome == 'resolved' end))
+require('humanlayer.requests').inspect(summary)
+local response
+assert(vim.wait(5000, function()
+  for _, entry in pairs(require('humanlayer.request_view').entries) do if entry.response.request.id == summary.id then response = entry; return true end end
+end))
+local row
+for line, index in pairs(response.rows) do if index == 3 then row = line end end
+vim.api.nvim_win_set_cursor(0, { row, 0 })
+vim.api.nvim_feedkeys(' ', 'xt', false)
+vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'Acceptance answer' })
+vim.cmd('write')
+assert(vim.wait(5000, function() return response.response.outcome == 'resolved' end))
 local subscriptions, diff = require('humanlayer.subscriptions'), require('humanlayer.diff')
 subscriptions.acquire_diff(task)
 assert(vim.wait(5000, function() return store.diffs[task] and #store.diffs[task].files == 1 end))

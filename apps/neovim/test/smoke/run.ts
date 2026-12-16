@@ -9,6 +9,7 @@ import { verifyArtifactReview } from './artifact-review.test.ts'
 import { concurrentDrafts, verifyConversation } from './conversation.test.ts'
 import { verifyLaunch } from './launch.test.ts'
 import { verifyOrchestration } from './orchestration.test.ts'
+import { verifyRequests } from './requests.test.ts'
 import { verifyReview } from './review.test.ts'
 
 const suite = process.argv[2]
@@ -84,6 +85,7 @@ try {
 		? [
 				'smoke',
 				'conversation-restore',
+				'request-restore',
 				'launch',
 				'launch-restore',
 				'diff',
@@ -123,6 +125,7 @@ try {
 		assert.equal(subscriptions, 0)
 		assert(events.filter((event) => event.startsWith('start:')).length >= 3)
 		verifyConversation(events)
+		await verifyRequests(events, state)
 		verifyLaunch(events)
 		verifyReview(events)
 		await verifyArtifactReview(events, state)

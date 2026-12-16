@@ -17,7 +17,7 @@ package.loaded['humanlayer.bridge'] = {
   end,
   failed = function() error('Unexpected failure') end,
 }
-store.identity({ accountId = 'attention-user' })
+store.identity({ accountId = 'attention-user', organizationId = 'test-org', environment = 'local', apiOrigin = 'http://localhost:8700', syncOrigin = 'http://localhost:8888' })
 unread.reset()
 local entities = {
   { kind = 'project', id = 'p1', name = 'First project' }, { kind = 'project', id = 'p2', name = 'Second project' },
@@ -79,48 +79,8 @@ assert(chosen_request and chosen_request.sessionId == 's1')
 vim.ui.select = previous_select
 requests.inspect(summary)
 assert(not vim.bo[vim.api.nvim_get_current_buf()].modifiable)
-local select, input = vim.ui.select, vim.ui.input
-local selections = { 'Unit', 'Integration', 'Write your own answer', 'Send response' }
-vim.ui.select = function(items, _, callback)
-  local wanted = table.remove(selections, 1)
-  for _, item in ipairs(items) do
-    if item == wanted or (type(item) == 'table' and (item.value == wanted or item.label == wanted)) then callback(item); return end
-  end
-  error('Missing selection: ' .. tostring(wanted))
-end
-vim.ui.input = function(_, callback) callback('Also lint') end
-requests.answer(fixture)
-assert(calls[#calls].method == 'request.respond')
-assert(vim.deep_equal(calls[#calls].params.answers, { { selections = { 'Unit', 'Integration' }, text = 'Also lint' } }))
-local count = #calls
-requests.send(fixture, { action = 'answer', feedback = 'duplicate' })
-assert(#calls == count)
-pending({ code = -32000 })
-assert(requests.outcomes[fixture.id .. ':' .. fixture.revision] == 'unknown')
-assert(vim.api.nvim_buf_get_lines(requests.previews[fixture.id .. ':' .. fixture.revision].buffer, 0, -1, false)[6] == 'Also lint', 'Unknown question responses retain the exact preview in memory')
-snapshot('after-unknown')
-requests.send(fixture, { action = 'answer', feedback = 'no replay' })
-assert(#calls == count, 'Bridge recovery cannot replay uncertain responses')
-requests.outcomes = {}
-requests.edit(fixture, 'answer')
-local feedback = vim.api.nvim_get_current_buf()
-vim.api.nvim_buf_set_lines(feedback, 0, -1, false, { 'Exact answer', '', '  keep indentation' })
-selections = { 'Send response' }
-vim.cmd('HumanLayerRespond')
-pending(nil, { outcome = 'rejected' })
-assert(vim.api.nvim_buf_get_lines(feedback, 0, -1, false)[3] == '  keep indentation')
-assert(not requests.outcomes[fixture.id .. ':' .. fixture.revision])
-store.stale = true
-count = #calls
-requests.send(fixture, { action = 'answer', feedback = 'offline' })
-assert(#calls == count)
-store.stale = false
-local scoped = vim.tbl_extend('force', fixture, { context = vim.deepcopy(store.context) })
 store.identity({ accountId = 'different-user' })
 snapshot('different-user')
-requests.send(scoped, { action = 'answer', feedback = 'wrong account' })
-assert(#calls == count, 'Old request buffers cannot respond as another account')
 unread.sessions.s2 = true
 package.loaded['humanlayer.unread'] = nil
 assert(not next(require('humanlayer.unread').sessions), 'Unread has no persistent state to restore in a fresh runtime')
-vim.ui.select, vim.ui.input = select, input
