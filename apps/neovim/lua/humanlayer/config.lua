@@ -5,6 +5,7 @@ M.values = {
   bridge = vim.fn.fnamemodify(source, ':h:h:h:h') .. '/dist/bridge.js',
   width = 38,
   mappings = {},
+  transcriptMappings = { compose = 'c', requests = 'r', previous_message = '[m', next_message = ']m', source = 'gs' },
   environment = vim.env.HUMANLAYER_NVIM_ENVIRONMENT,
   apiOrigin = vim.env.HUMANLAYER_NVIM_API_ORIGIN,
   syncOrigin = vim.env.HUMANLAYER_NVIM_SYNC_ORIGIN,

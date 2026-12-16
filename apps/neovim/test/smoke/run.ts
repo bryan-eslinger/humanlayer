@@ -18,6 +18,8 @@ const nvim = process.env.HUMANLAYER_TEST_NVIM ?? 'nvim'
 const node = process.env.HUMANLAYER_TEST_NODE ?? process.execPath
 const telescope = process.env.HUMANLAYER_TEST_TELESCOPE
 const plenary = process.env.HUMANLAYER_TEST_PLENARY
+const renderer = process.env.HUMANLAYER_TEST_RENDER_MARKDOWN
+const parsers = process.env.HUMANLAYER_TEST_PARSERS
 const runtimeVersion = spawnSync(node, ['--version'], { encoding: 'utf8' })
 assert.equal(runtimeVersion.status, 0, 'Node is required')
 assert(Number(runtimeVersion.stdout.match(/^v(\d+)/)?.[1]) >= 24, 'Node 24+ is required')
@@ -26,6 +28,19 @@ assert.equal(version.status, 0, `Neovim 0.10+ is required: ${version.error?.mess
 assert(telescope && plenary, 'Set HUMANLAYER_TEST_TELESCOPE and HUMANLAYER_TEST_PLENARY to installed runtimes')
 await stat(join(telescope, 'lua/telescope/pickers.lua'))
 await stat(join(plenary, 'lua/plenary/init.lua'))
+assert(
+	renderer && parsers,
+	'Set HUMANLAYER_TEST_RENDER_MARKDOWN and HUMANLAYER_TEST_PARSERS to installed renderer and parser runtimes; see apps/neovim/README.md',
+)
+await stat(join(renderer, 'lua/render-markdown/init.lua'))
+const parserSuffix = process.platform === 'win32' ? 'dll' : 'so'
+for (const language of ['markdown', 'markdown_inline']) {
+	await stat(join(parsers, `parser/${language}.${parserSuffix}`)).catch(() => {
+		throw new Error(
+			`Install the ${language} Tree-sitter parser in HUMANLAYER_TEST_PARSERS/parser; see apps/neovim/README.md`,
+		)
+	})
+}
 const temporary = await mkdtemp(join(tmpdir(), 'humanlayer-neovim-'))
 try {
 	const runtime = join(temporary, 'install')
@@ -61,6 +76,8 @@ try {
 		HUMANLAYER_TEST_DIFF: join(app, 'test/fixtures/diffs/captured.json'),
 		HUMANLAYER_TEST_TELESCOPE: telescope,
 		HUMANLAYER_TEST_PLENARY: plenary,
+		HUMANLAYER_TEST_RENDER_MARKDOWN: renderer,
+		HUMANLAYER_TEST_PARSERS: parsers,
 	}
 	const args = ['--headless', '-u', 'NONE', '-i', 'NONE', '-l', join(app, 'test/headless/run.lua')]
 	for (const pass of suite === 'smoke'

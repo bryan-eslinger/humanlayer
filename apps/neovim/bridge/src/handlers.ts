@@ -126,7 +126,7 @@ export function createHandlers(backend: Backend, notify: (method: string, params
 				if (params.protocolVersion !== PROTOCOL_VERSION) {
 					throw new ProtocolError(
 						-32002,
-						'Plugin and bridge versions do not match. Rebuild the bridge, then restart it.',
+						'Plugin and bridge versions do not match. Install matching Lua and bridge files, then restart Neovim.',
 					)
 				}
 				if (typeof params.pluginVersion !== 'string')
@@ -184,7 +184,6 @@ export function createHandlers(backend: Backend, notify: (method: string, params
 			'diff.closeView': (input: unknown) => requireDiffs().closeView(input),
 			'diff.close': (input: unknown) => requireDiffs().close(input),
 			'session.close': (input: unknown) => requireSessions().close(input),
-			'session.toolDetail': (input: unknown) => requireSessions().detail(input),
 			'session.sendPrompt': (input: unknown) => requireSessions().sendPrompt(input),
 			'tasks.launchOptions': (input: unknown) => requireTasks().options(input),
 			'tasks.prepare': (input: unknown) => requireTasks().prepare(input),

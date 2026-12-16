@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto'
 
-import { projectConversation, type ConversationEntity, type ConversationRow } from '../adapters/conversation.ts'
+import { projectConversation, type ConversationRow } from '../adapters/conversation.ts'
 import { ProtocolError, object, text } from '../protocol.ts'
+import { conversationTransfer, type SessionEvent } from './conversation-transfer.ts'
+export type { SessionEvent } from './conversation-transfer.ts'
 
 export interface SessionSource {
 	follow(sessionId: string, signal: AbortSignal, publish: (rows: ConversationRow[]) => void): Promise<void>
@@ -13,11 +15,6 @@ export interface SessionSource {
 		eventId: string
 	}): Promise<{ kind: 'queued' | 'continued' | 'rejected' }>
 }
-export type SessionEvent = { sessionId: string; subscriptionId: string; generation: string; seq: number } & (
-	| { kind: 'snapshot'; entities: ConversationEntity[] }
-	| { kind: 'upsert'; entity: ConversationEntity }
-	| { kind: 'remove'; entityId: string }
-)
 
 export function createSessions(
 	source: SessionSource,
@@ -35,6 +32,8 @@ export function createSessions(
 	return {
 		open(input: unknown) {
 			const sessionId = text(object(input).sessionId)
+			if (Buffer.byteLength(sessionId) > 1024)
+				throw new ProtocolError(-32602, 'Could not open the session. Choose a session from the task list.')
 			close(sessionId)
 			const entry = {
 				controller: new AbortController(),
@@ -52,23 +51,10 @@ export function createSessions(
 						const next = projectConversation(rows)
 						const previous = entry.projection
 						entry.projection = next
-						const envelope = () => ({ sessionId, subscriptionId, generation, seq: ++seq })
-						if (!previous) notify({ ...envelope(), kind: 'snapshot', entities: next.entities })
-						else {
-							const before = new Map(previous.entities.map((entity) => [entity.id, entity]))
-							const after = new Set(next.entities.map((entity) => entity.id))
-							for (const entity of previous.entities)
-								if (!after.has(entity.id))
-									notify({ ...envelope(), kind: 'remove', entityId: entity.id })
-							for (const entity of next.entities) {
-								if (
-									JSON.stringify(entity) !== JSON.stringify(before.get(entity.id)) ||
-									JSON.stringify(next.details.get(entity.id)) !==
-										JSON.stringify(previous.details.get(entity.id))
-								) {
-									notify({ ...envelope(), kind: 'upsert', entity })
-								}
-							}
+						if (JSON.stringify(previous) === JSON.stringify(next)) return
+						for (const part of conversationTransfer(next)) {
+							if (entry.controller.signal.aborted) return
+							notify({ sessionId, subscriptionId, generation, seq: ++seq, ...part })
 						}
 					})
 					.catch((error: unknown) => {
@@ -80,13 +66,6 @@ export function createSessions(
 		close(input: unknown) {
 			close(text(object(input).sessionId))
 			return null
-		},
-		detail(input: unknown) {
-			const params = object(input)
-			const detail = active.get(text(params.sessionId))?.projection?.details.get(text(params.entityId))
-			if (!detail)
-				throw new ProtocolError(-32004, 'Could not open tool details. Refresh the conversation and retry.')
-			return detail
 		},
 		async sendPrompt(input: unknown) {
 			const params = object(input)

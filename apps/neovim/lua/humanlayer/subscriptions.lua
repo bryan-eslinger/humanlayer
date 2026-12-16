@@ -55,7 +55,7 @@ function M.disconnected()
   for id, entry in pairs(M.sessions) do
     entry.pending, entry.active = false, false
     local detail = require('humanlayer.store').conversations[id]
-    if detail then detail.subscription, detail.stale = nil, true end
+    if detail then detail.subscription, detail.stale, detail.staging = nil, true, nil end
   end
 end
 function M.subscribe_diff(id)
@@ -184,10 +184,6 @@ function M.session_event(event)
   if result == 'gap' then
     local entry = M.sessions[event.sessionId]
     if entry then entry.active = false; M.subscribe_session(event.sessionId) end
-  elseif result == 'applied' then
-    local conversation = package.loaded['humanlayer.conversation']
-    if conversation and event.kind == 'upsert' then conversation.invalidate(event.sessionId, event.entity.id) end
-    if conversation and event.kind == 'snapshot' then conversation.snapshot(event.sessionId) end
   end
 end
 return M

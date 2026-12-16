@@ -2,7 +2,7 @@
 
 Native project/task browsing, conversations, attention, host placement, launch, captured cumulative diffs, text artifacts, shared review threads, prepared feedback, and project orchestration. Visual artifacts open externally. The plugin runs one local Node bridge per editor, not an independent agent process.
 
-Requires Node 24+, Neovim 0.10+, Telescope, and plenary.nvim. Automated validation uses an isolated Neovim 0.11.5 runtime; the user's installed Neovim version remains to be confirmed. No global mappings are installed by default.
+Requires Node 24+, Neovim 0.10+, Telescope, plenary.nvim, `MeanderingProgrammer/render-markdown.nvim` (with its `render({ buf, config })` API), and the `markdown` and `markdown_inline` Tree-sitter parsers. Automated validation uses an isolated Neovim 0.11.5 runtime; the user's installed Neovim version remains to be confirmed. No icon plugin or icon font is required. No global mappings are installed by default.
 
 From the repository root run `bun install --frozen-lockfile` and `bun --bun run --cwd apps/neovim build`, then load `apps/neovim` as a local plugin after installing Telescope and plenary.nvim. For a manual runtime setup, put `vim.opt.runtimepath:prepend('/absolute/path/to/humanlayer/apps/neovim')` in your existing configuration before calling `setup`; ensure `plugin/humanlayer.lua` is sourced if adding the runtime after startup. An installation needs `lua/`, `plugin/`, `doc/`, and `dist/bridge.js`; it does not need a source checkout. Do not install `dist/test-bridge.js`. Run `:helptags /absolute/path/to/humanlayer/apps/neovim/doc` once, then `:help humanlayer` for native help. The plugin never edits your configuration or installs dependencies at startup.
 
@@ -21,13 +21,17 @@ Offline buffers remain visible and labeled stale. Recovery replaces backend stat
 
 ## Conversations and drafts
 
-Open a session from the tree with Enter. The read-only transcript shows messages and collapsed tool summaries; Enter on a tool toggles its captured input/result/error details. Conversation detail refreshes through the authenticated, paginated per-session events API once per second while a transcript or composer buffer exists, including hidden buffers. It does not subscribe to organization-wide conversation events. This is persisted-event refresh, not token-by-token streaming. Wiping the final session buffer releases its detail follower.
+Open a session from the tree with Enter. The read-only transcript contains complete saved message, thinking, tool-input, and tool-result text, including unmatched results. Contiguous activity starts folded; completed subagent events nest inside their parent activity. Native `zo`/`zc` opens/closes one level, and `zO`/`zC` works recursively on the fold under the cursor. `[m`/`]m` visits top-level messages, not tools or child messages. Native `/` searches all loaded text even before its fold was opened, following your `foldopen` setting. Tool bodies use literal safe fences rather than interpreting their headings as transcript structure.
+
+Markdown is lightly rendered in the same native buffer. `gs` or buffer-local `:HumanLayerSource` toggles underlying source for every window showing that buffer. Search and yank always use source bytes. Each window retains its own folds, cursor, topline, and `wrap` setting. The renderer's table wrapping is disabled only for HumanLayer transcripts; unrelated Markdown configuration is preserved. Override or disable local mappings with `transcriptMappings = { previous_message = '[m', next_message = ']m', source = 'gs', compose = 'c', requests = 'r' }` (`false` disables a mapping). Native fold commands remain unchanged.
+
+Conversation detail refreshes through the authenticated, paginated per-session events API once per second while a transcript or composer buffer exists, including hidden buffers. It does not subscribe to organization-wide conversation events. This is persisted-event refresh, not token-by-token streaming. Wiping the final session buffer releases its detail follower. During loading, search coverage is explicitly incomplete. Transfer frames stay below 256 KiB (24 KiB UTF-8 chunks of each serialized semantic event), below the 16 MiB transport limit. Only a fully validated commit replaces published history; interruption, invalid sequencing, and stale generations cannot publish half a transcript. Complete text is retained in the bridge, Lua, and buffer: chunking bounds frames, not total conversation memory. Large conversations intentionally cost memory rather than silently truncating searchable text.
 
 Press `c` in the transcript to open a separate Markdown composer split. Use normal multiline editing, `:write` to save locally without sending, and `:close` to hide the split. Reopen with `c`; `:HumanLayerTranscript` in a composer returns to its transcript. `:HumanLayerSend` (or normal-mode Ctrl-S) sends normally, queuing while the agent is busy. `:HumanLayerInterruptAndSend` (or normal-mode `<localleader>i`) is the separate explicit interruption action. These commands and mappings are buffer-local. Terminal flow control can intercept Ctrl-S; the command works independently of that mapping.
 
 Drafts autosave under `stdpath('state')/humanlayer/`, scoped by verified environment, API/sync endpoints, account, organization, and session. Directories are mode 0700 and immutable revision files are mode 0600, written via fsync and atomic rename. Composer buffers use no swap or persistent undo; `:write` uses a custom local-state writer, not normal file/backup creation. Concurrent editors retain divergent revision heads and offer a draft chooser instead of overwriting each other. Revision history is retained; no automatic cleanup is performed. A failed save reports an error and prevents sending; keep the editor open until storage works again.
 
-Bridge/editor restart restores drafts but never sends them. Pending sends are persisted with their exact submitted text. Disconnects/timeouts leave an unknown outcome; check the conversation and queued messages in another HumanLayer client before an explicit resend, which requires confirmation. Newer composer edits survive an earlier send's success. The protocol-8 Lua runtime must be installed with the matching rebuilt bridge; fully restart Neovim after updating both. Restarting only the bridge does not reload Lua.
+Bridge/editor restart restores drafts but never sends them. Pending sends are persisted with their exact submitted text. Disconnects/timeouts leave an unknown outcome; check the conversation and queued messages in another HumanLayer client before an explicit resend, which requires confirmation. Newer composer edits survive an earlier send's success. The protocol-9 Lua runtime must be installed with the matching rebuilt bridge; fully restart Neovim after updating both. A mismatch stops automatic restarts and reports upgrade/restart guidance. Restarting only the bridge does not reload Lua.
 
 ## Requests and Needs you
 
@@ -105,7 +109,35 @@ State can contain sensitive prompts, code, review excerpts, associations, and un
 
 ## Verification
 
-Tests require explicitly installed Telescope and plenary runtimes, supplied through `HUMANLAYER_TEST_TELESCOPE` and `HUMANLAYER_TEST_PLENARY`. Optional `HUMANLAYER_TEST_NVIM` and `HUMANLAYER_TEST_NODE` select executables. `bun --bun run --cwd apps/neovim test` builds and runs bridge, isolated Lua, and real Node/Neovim smoke suites. Missing prerequisites fail rather than skip. Tests use temporary XDG/credential directories and a separate fake-backend entrypoint; production has no fake-backend switch.
+Tests require explicitly installed Telescope, plenary, render-markdown, and parser runtimes, supplied through `HUMANLAYER_TEST_TELESCOPE`, `HUMANLAYER_TEST_PLENARY`, `HUMANLAYER_TEST_RENDER_MARKDOWN`, and `HUMANLAYER_TEST_PARSERS`. The parser runtime contains `parser/markdown.so` and `parser/markdown_inline.so` (use your platform's shared-library suffix outside Linux). Optional `HUMANLAYER_TEST_NVIM` and `HUMANLAYER_TEST_NODE` select executables. `bun --bun run --cwd apps/neovim test` builds and runs bridge, isolated Lua, and real Node/Neovim smoke suites. Missing prerequisites fail with setup guidance rather than skip. Tests use temporary XDG/credential directories and a separate fake-backend entrypoint; production has no fake-backend switch.
+
+For normal installation, add render-markdown to your plugin manager and install both parsers with your Tree-sitter manager (`:TSInstall markdown markdown_inline` where supported). Nothing is downloaded at HumanLayer startup. For reproducible isolated Linux testing with an installed C compiler, Git, Node 24+, Bun, and Neovim 0.11.5:
+
+```sh
+deps=$(mktemp -d /tmp/humanlayer-editor-deps.XXXXXX)
+git clone https://github.com/nvim-telescope/telescope.nvim.git "$deps/telescope"
+git -C "$deps/telescope" checkout 1e1bab730218eaf97fce743be3f56e51075928ac
+git clone https://github.com/nvim-lua/plenary.nvim.git "$deps/plenary"
+git -C "$deps/plenary" checkout 74b06c6c75e4eeb3108ec01852001636d85a932b
+git clone https://github.com/MeanderingProgrammer/render-markdown.nvim.git "$deps/render-markdown"
+git -C "$deps/render-markdown" checkout d0eec75532054052517b493f70d9e804fb40a35c
+git clone https://github.com/tree-sitter-grammars/tree-sitter-markdown.git "$deps/markdown"
+git -C "$deps/markdown" checkout 41ff24a6c775492c543b09228aeb98d1cd2b3a0f
+mkdir -p "$deps/parsers/parser"
+for grammar in markdown markdown-inline; do
+  language=$(printf '%s' "$grammar" | tr '-' '_')
+  src="$deps/markdown/tree-sitter-$grammar/src"
+  cc -O2 -shared -fPIC -I "$src" "$src/parser.c" "$src/scanner.c" -o "$deps/parsers/parser/$language.so"
+done
+export HUMANLAYER_TEST_TELESCOPE="$deps/telescope"
+export HUMANLAYER_TEST_PLENARY="$deps/plenary"
+export HUMANLAYER_TEST_RENDER_MARKDOWN="$deps/render-markdown"
+export HUMANLAYER_TEST_PARSERS="$deps/parsers"
+export HUMANLAYER_TEST_NODE=/absolute/path/to/node
+export HUMANLAYER_TEST_NVIM=/absolute/path/to/nvim
+bun --bun run --cwd apps/neovim typecheck
+bun --bun run --cwd apps/neovim test
+```
 
 The opt-in live harness is excluded from ordinary tests. Read `.claude/skills/test-it-locally/SKILL.md`, inspect `bun --bun run devstack status`, and use only that worktree's verified dynamic routes and local organization. Do not guess endpoints or start shared services for this test. The harness requires a healthy fresh local devstack whose API/sync routes resolve to loopback, matching `--dev` CLI login, trusted local TLS, a connected host with Claude Code/model available, and an explicitly configured disposable project named `neovim-acceptance-*` with repository sources and no setup commands. It refuses other routes/environments before creating anything. It creates a named disposable task/file, runs actual production Lua/bridge in headless Neovim outside the checkout, publishes one captured comment, explicitly delivers feedback without resolving, restarts with a saved unsent draft, and inspects existing authenticated task/session/comment/queue APIs. Agent permissions, capture availability, and timing can block it; no queue evidence is a failure, not a skipped success. It never auto-approves arbitrary tools or cleans up remote fixtures; inspect the named task and manually manage only its disposable state. Service/auth prerequisite failures are not proof the live flow passed.
 

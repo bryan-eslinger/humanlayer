@@ -2,11 +2,10 @@
   "sessionId": "s1",
   "subscriptionId": "conversation-test",
   "generation": "conversation-generation",
-  "seq": 1,
-  "kind": "snapshot",
   "entities": [
-    { "id": "message-1", "kind": "message", "order": 1, "speaker": "You", "text": "Keep the exact text\n  including indentation" },
-    { "id": "message-2", "kind": "message", "order": 2, "speaker": "Agent", "text": "Reading the files\nHistory stays readable" },
-    { "id": "tool-1", "kind": "tool", "order": 3, "speaker": "Tool", "text": "Read", "status": "Complete" }
+    { "id": "message-1", "kind": "message", "order": 1, "role": "user", "text": "Keep the exact text\n  including indentation", "parentToolUseId": null, "state": "persisted" },
+    { "id": "message-2", "kind": "message", "order": 2, "role": "assistant", "text": "Reading the files\nHistory stays readable", "parentToolUseId": null, "state": "persisted" },
+    { "id": "tool-1", "kind": "toolCall", "order": 3, "toolUseId": "call-1", "name": "Read", "inputText": "{\"path\":\"file\"}", "parentToolUseId": null, "state": "persisted" },
+    { "id": "result-1", "kind": "toolResult", "order": 4, "toolUseId": "call-1", "text": "captured output", "parentToolUseId": null, "state": "persisted" }
   ]
 }

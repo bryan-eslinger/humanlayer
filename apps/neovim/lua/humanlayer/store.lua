@@ -8,7 +8,7 @@ function M.watch(callback)
 end
 function M.status(state)
   M.state, M.stale = state, true
-  for _, conversation in pairs(M.conversations) do conversation.stale = true end
+  for _, conversation in pairs(M.conversations) do conversation.stale, conversation.staging = true, nil end
   M.changed()
 end
 function M.identity(identity)
@@ -28,8 +28,8 @@ function M.identity(identity)
     local actions = package.loaded['humanlayer.task_actions']
     if actions then actions.pending, actions.uncertain = {}, {} end
     M.diff_unavailable = {}
-    local conversation = package.loaded['humanlayer.conversation']
-    if conversation then conversation.details, conversation.expanded = {}, {} end
+    local transcript_view = package.loaded['humanlayer.transcript_view']
+    if transcript_view then transcript_view.projections = {} end
   end
   M.context = identity
   M.changed()
@@ -81,28 +81,51 @@ function M.apply(event)
 end
 function M.begin_session(id, subscription)
   local previous = M.conversations[id]
-  M.conversations[id] = { entities = previous and previous.entities or {}, subscription = subscription, seq = 0, snapshot = false, stale = true }
+  M.conversations[id] = { entities = previous and previous.entities or {}, subscription = subscription, seq = 0, snapshot = false, stale = true, loading = true }
+  M.changed()
 end
 function M.session_event(event)
   local detail = M.conversations[event.sessionId]
   local active = detail and detail.subscription
   if not active or event.subscriptionId ~= active.subscriptionId or event.generation ~= active.generation then return 'ignored' end
-  if event.seq <= detail.seq then return 'ignored' end
-  if event.seq ~= detail.seq + 1 or (not detail.snapshot and event.kind ~= 'snapshot') then
-    detail.stale = true
+  local function gap()
+    detail.stale, detail.staging, detail.loading = true, nil, true
     M.changed()
     return 'gap'
   end
-  if event.kind == 'snapshot' then
-    detail.entities = {}
-    for _, entity in ipairs(event.entities) do detail.entities[entity.id] = entity end
-    detail.snapshot, detail.stale = true, false
-  elseif event.kind == 'upsert' then detail.entities[event.entity.id] = event.entity
-  elseif event.kind == 'remove' then detail.entities[event.entityId] = nil
-  else return 'gap' end
+  if type(event.seq) ~= 'number' or event.seq % 1 ~= 0 then return gap() end
+  if event.seq <= detail.seq then return 'ignored' end
+  if event.seq ~= detail.seq + 1 then return gap() end
+  if event.kind == 'begin' then
+    if type(event.updateId) ~= 'string' or type(event.count) ~= 'number' or event.count < 0 or event.count % 1 ~= 0 then return gap() end
+    detail.staging = { id = event.updateId, count = event.count, index = 1, chunks = {}, bytes = 0, entities = {} }
+    detail.loading = true
+  else
+    local stage = detail.staging
+    if not stage or event.updateId ~= stage.id then return gap() end
+    if event.kind == 'chunk' then
+      if event.index ~= stage.index or event.index > stage.count or event.offset ~= stage.bytes or type(event.data) ~= 'string' or #event.data > 24 * 1024 or type(event.complete) ~= 'boolean' then return gap() end
+      table.insert(stage.chunks, event.data)
+      stage.bytes = stage.bytes + #event.data
+      if event.complete then
+        local ok, entity = pcall(vim.json.decode, table.concat(stage.chunks))
+        if not ok or type(entity) ~= 'table' or type(entity.id) ~= 'string' or stage.entities[entity.id] or type(entity.order) ~= 'number' or (entity.state ~= 'persisted' and entity.state ~= 'partial') or (entity.parentToolUseId ~= vim.NIL and type(entity.parentToolUseId) ~= 'string') then return gap() end
+        local text_event = entity.kind == 'message' or entity.kind == 'thinking' or entity.kind == 'system' or entity.kind == 'toolResult'
+        if not ((text_event and type(entity.text) == 'string') or (entity.kind == 'toolCall' and type(entity.inputText) == 'string' and type(entity.name) == 'string' and type(entity.toolUseId) == 'string')) then return gap() end
+        if entity.kind == 'message' and type(entity.role) ~= 'string' then return gap() end
+        if entity.kind == 'toolResult' and entity.toolUseId ~= vim.NIL and type(entity.toolUseId) ~= 'string' then return gap() end
+        stage.entities[entity.id] = entity
+        stage.index, stage.chunks, stage.bytes = stage.index + 1, {}, 0
+      end
+    elseif event.kind == 'commit' then
+      if stage.index ~= stage.count + 1 or stage.bytes ~= 0 then return gap() end
+      detail.entities = stage.entities
+      detail.staging, detail.loading, detail.stale, detail.snapshot = nil, false, false, true
+    else return gap() end
+  end
   detail.seq = event.seq
-  M.changed()
-  return 'applied'
+  if event.kind == 'commit' or event.kind == 'begin' then M.changed() end
+  return event.kind == 'commit' and 'applied' or 'staged'
 end
 function M.tasks()
   local tasks = {}

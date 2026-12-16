@@ -13,7 +13,6 @@ local fake = {
       generation = generation + 1
       callback(nil, { subscriptionId = fixture.subscriptionId, generation = tostring(generation) })
     elseif method == 'session.sendPrompt' then send_callback = callback
-    elseif method == 'session.toolDetail' then callback(nil, { input = 'read file', result = string.rep('large result\n', 10000), error = 'Error: example' })
     else callback(nil, { subscriptionId = 'overview', generation = 'overview' }) end
   end,
 }
@@ -23,8 +22,10 @@ store.identity(context)
 store.state = 'ready'
 local transcript = conversation.open('s1')
 fixture.generation = tostring(generation)
-subscriptions.session_event(fixture)
-assert(#vim.api.nvim_buf_get_lines(transcript, 0, -1, false) < 30, 'Tool results must be collapsed')
+local publish = dofile(vim.env.HUMANLAYER_TEST_SPEC .. '/conversation_transfer.lua')
+fixture.entities[4].text = string.rep('large result\n', 10000)
+publish(fixture)
+assert(#vim.api.nvim_buf_get_lines(transcript, 0, -1, false) > 10000, 'Folded tool results must already be searchable')
 local composer = require('humanlayer.composer')
 local buffer = composer.open('s1')
 assert(buffer and vim.bo[buffer].buftype == 'acwrite')
@@ -45,19 +46,21 @@ local changes = {}
 vim.api.nvim_buf_attach(transcript, false, { on_lines = function(_, _, _, first, last, new_last)
   table.insert(changes, { first, last, new_last })
 end })
-subscriptions.session_event({ sessionId = 's1', subscriptionId = fixture.subscriptionId, generation = fixture.generation, seq = 2,
-  kind = 'upsert', entity = { id = 'message-3', kind = 'message', order = 4, speaker = 'Agent', text = 'streamed update' } })
+table.insert(fixture.entities, { id = 'message-3', kind = 'message', order = 5, role = 'assistant', text = 'persisted update', parentToolUseId = vim.NIL, state = 'persisted' })
+publish(fixture)
 assert(vim.deep_equal(cursor, vim.api.nvim_win_get_cursor(win)), 'Streaming must preserve a history reader cursor')
 assert(vim.api.nvim_win_call(win, vim.fn.winsaveview).topline == viewport.topline, 'Streaming must preserve the history viewport')
 assert(vim.api.nvim_buf_get_changedtick(buffer) == tick)
 assert(vim.deep_equal(undo, vim.api.nvim_buf_call(buffer, vim.fn.undotree)), 'Streaming must not edit composer undo history')
 assert(changes[#changes][1] > 0, 'Append streaming must not rewrite the entire transcript')
-for number, id in pairs(conversation.rows.s1) do if id == 'tool-1' then vim.api.nvim_win_set_cursor(win, { number, 0 }); break end end
-conversation.expand('s1')
+local p = require('humanlayer.transcript_view').projections[transcript]
+vim.api.nvim_win_set_cursor(win, { p.folds[1].first, 0 })
+assert(vim.fn.foldclosed(p.folds[1].first) == p.folds[1].first)
+vim.cmd('normal! zo')
 assert(#vim.api.nvim_buf_get_lines(transcript, 0, -1, false) > 10000)
 assert(vim.api.nvim_buf_get_changedtick(buffer) == tick)
-conversation.expand('s1')
-assert(#vim.api.nvim_buf_get_lines(transcript, 0, -1, false) < 30)
+vim.cmd('normal! zc')
+assert(vim.fn.foldclosed(p.folds[1].first) == p.folds[1].first)
 composer.send(buffer, 'normal')
 assert(calls[#calls].params.mode == 'normal' and calls[#calls].params.text == text)
 local sent_calls = #calls
@@ -84,9 +87,9 @@ assert(calls[#calls].method == 'session.open', 'Reconnect restores detail intere
 assert(vim.api.nvim_buf_get_lines(buffer, 0, -1, false)[1] == 'newer draft')
 assert(not subscriptions.sessions.s1.pending)
 fixture.generation = tostring(generation)
-subscriptions.session_event(fixture)
+publish(fixture)
 local before_gap = generation
-subscriptions.session_event({ sessionId = 's1', subscriptionId = fixture.subscriptionId, generation = fixture.generation, seq = 3, kind = 'remove', entityId = 'tool-1' })
+subscriptions.session_event({ sessionId = 's1', subscriptionId = fixture.subscriptionId, generation = fixture.generation, seq = store.conversations.s1.seq + 2, kind = 'commit', updateId = 'gap' })
 assert(generation == before_gap + 1 and store.conversations.s1.stale)
 assert(store.session_event(fixture) == 'ignored', 'Old generations must not alter a restored conversation')
 require('humanlayer.views').content(buffer)
@@ -137,4 +140,6 @@ late_callback(nil, { outcome = 'queued' })
 vim.wait(20)
 assert(finished == 1, 'Late success must not clear a retained uncertain draft')
 real_bridge.child = nil
+real_bridge.failed({ code = -32002 })
+assert(real_bridge.blocked and not real_bridge.timer and real_bridge.attempts == 0 and store.state == 'incompatible', 'Protocol mismatch must stop instead of restarting')
 package.loaded['humanlayer.bridge'] = prior_bridge

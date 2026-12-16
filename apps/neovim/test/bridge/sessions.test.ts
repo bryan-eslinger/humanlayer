@@ -5,7 +5,9 @@ import { setImmediate } from 'node:timers/promises'
 
 import { projectConversation, type ConversationRow } from '../../bridge/src/adapters/conversation.ts'
 import { sessionSource } from '../../bridge/src/adapters/sessions.ts'
+import { conversationTransfer, CONVERSATION_FRAME_LIMIT } from '../../bridge/src/services/conversation-transfer.ts'
 import { createSessions, type SessionEvent, type SessionSource } from '../../bridge/src/services/sessions.ts'
+import { frame, MAX_FRAME } from '../../bridge/src/transport.ts'
 
 const rows: ConversationRow[] = [
 	{
@@ -39,18 +41,36 @@ const rows: ConversationRow[] = [
 	},
 ]
 
-test('conversation normalization matches the Lua fixture; large tool payloads are on demand', async () => {
+test('semantic events preserve complete source text, ancestry, roles, and unmatched results', async () => {
 	const fixture = JSON.parse(
 		await readFile(new URL('../fixtures/protocol/conversation.json', import.meta.url), 'utf8'),
 	)
 	const projection = projectConversation(rows)
-	assert.deepEqual(projection.entities, fixture.entities)
-	assert(JSON.stringify(projection.entities).length < 1000)
-	assert.equal(projection.details.get('tool-1')?.result, rows[3]?.tool_result_content)
-	assert.equal(projection.details.get('tool-1')?.input, '{"path":"file"}')
-	const error = projectConversation([...rows.slice(0, 3), { ...rows[3], tool_result_content: 'Error: read failed' }])
-	assert.equal(error.entities[2]?.status, 'Reported error')
-	assert.equal(error.details.get('tool-1')?.error, 'Error: read failed')
+	assert.deepEqual(projection.slice(0, 3), fixture.entities.slice(0, 3))
+	assert.equal(projection[3]?.kind, 'toolResult')
+	assert.equal(projection[3] && 'text' in projection[3] && projection[3].text, rows[3]?.tool_result_content)
+	const unmatched = projectConversation([
+		{
+			id: 'orphan',
+			event_type: 'tool_result',
+			tool_result_content: '',
+			content: 'not a fallback',
+			parent_tool_use_id: 'parent',
+		},
+	])
+	assert.deepEqual(unmatched[0], {
+		id: 'orphan',
+		order: 0,
+		state: 'persisted',
+		parentToolUseId: 'parent',
+		kind: 'toolResult',
+		toolUseId: null,
+		text: '',
+	})
+	assert.equal(
+		projectConversation([{ id: 'call', event_type: 'tool_call', tool_input_json: { text: 'nested' } }])[0]?.kind,
+		'toolCall',
+	)
 })
 
 test('session lifecycle emits ordered complete entities, catches tool-only updates, and ignores obsolete followers', async () => {
@@ -70,13 +90,15 @@ test('session lifecycle emits ordered complete entities, catches tool-only updat
 	const first = service.open({ sessionId: 's1' })
 	assert.equal(events.length, 0, 'Snapshot must follow the open response')
 	await setImmediate()
-	assert.equal(events[0]?.kind, 'snapshot')
-	assert.equal(service.detail({ sessionId: 's1', entityId: 'tool-1' }).result, rows[3]?.tool_result_content)
+	assert.equal(events[0]?.kind, 'begin')
+	assert.equal(events.at(-1)?.kind, 'commit')
+	const count = events.length
 	followers[0]?.publish([...rows.slice(0, 3), { ...rows[3], tool_result_content: 'new result' }])
-	assert.equal(events[1]?.kind, 'upsert')
-	assert.equal(events[1]?.seq, 2)
+	assert.equal(events[count]?.kind, 'begin')
+	assert.equal(events[count]?.seq, count + 1)
 	followers[0]?.publish(rows.slice(0, 1))
-	assert.equal(events[2]?.kind, 'remove')
+	assert.equal(events.at(-1)?.kind, 'commit')
+	for (const [index, event] of events.entries()) assert.equal(event.seq, index + 1)
 	const next = service.open({ sessionId: 's1' })
 	assert.notEqual(next.generation, first.generation)
 	assert(followers[0]?.signal.aborted)
@@ -84,11 +106,38 @@ test('session lifecycle emits ordered complete entities, catches tool-only updat
 	followers[0]?.publish(rows)
 	assert.equal(events.length, before)
 	await setImmediate()
-	assert.equal(events.at(-1)?.seq, 1)
+	assert.equal(events[before]?.seq, 1)
 	service.close({ sessionId: 's1' })
 	assert(followers[1]?.signal.aborted)
-	assert.throws(() => service.detail({ sessionId: 's1', entityId: 'tool-1' }))
 	service.closeAll()
+})
+
+test('oversized semantic bodies cross bounded frames with exact UTF-8 round trips', () => {
+	const text = '\u{1f600}\u00e9\\\n```\n# literal\n'.repeat(900000)
+	const events = projectConversation([{ id: 'huge', event_type: 'tool_result', tool_result_content: text }])
+	assert(Buffer.byteLength(JSON.stringify(events)) > MAX_FRAME)
+	const parts = [...conversationTransfer(events)]
+	let content = '',
+		offset = 0
+	for (const part of parts) {
+		assert(
+			frame({
+				jsonrpc: '2.0',
+				method: 'session.event',
+				params: { sessionId: 's', subscriptionId: 'subscription', generation: 'generation', seq: 1, ...part },
+			}).length < CONVERSATION_FRAME_LIMIT,
+		)
+		if (part.kind === 'chunk') {
+			assert.equal(part.offset, offset)
+			assert(!part.data.includes('\ufffd'))
+			content += part.data
+			offset += Buffer.byteLength(part.data)
+		}
+	}
+	assert.deepEqual(JSON.parse(content), events[0])
+	assert.equal(parts[0]?.kind, 'begin')
+	assert.equal(parts.at(-1)?.kind, 'commit')
+	assert.throws(() => frame({ text }), /limit/)
 })
 
 test('normal sending while busy queues; only explicit interruption requests interrupt_and_send', async () => {

@@ -304,7 +304,8 @@ const registry = createHandlers(
 						id: 'result',
 						event_type: 'tool_result',
 						tool_result_for_id: 'call',
-						tool_result_content: 'captured output',
+						tool_result_content:
+							id === 's1' ? 'captured output\n' + '\u00e9'.repeat(600000) : 'captured output',
 						created_at: 3,
 					},
 				])

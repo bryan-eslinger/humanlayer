@@ -2,10 +2,11 @@ import type { Readable, Writable } from 'node:stream'
 
 import { ProtocolError, object } from './protocol.ts'
 
-const MAX_FRAME = 16 * 1024 * 1024
+export const MAX_FRAME = 16 * 1024 * 1024
 
 export function frame(message: unknown): Buffer {
 	const body = Buffer.from(JSON.stringify(message), 'utf8')
+	if (body.length > MAX_FRAME) throw new Error('Frame exceeds transport limit')
 	return Buffer.concat([Buffer.from(`Content-Length: ${body.length}\r\n\r\n`), body])
 }
 

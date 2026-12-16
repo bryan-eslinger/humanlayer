@@ -1,7 +1,19 @@
 import type { Host } from './services/hosts.ts'
 
-export const PROTOCOL_VERSION = 8
+export const PROTOCOL_VERSION = 9
 export const VERSION = '0.1.0'
+
+export type SemanticEvent = {
+	id: string
+	order: number
+	parentToolUseId: string | null
+	state: 'partial' | 'persisted'
+} & (
+	| { kind: 'message'; role: string; text: string }
+	| { kind: 'thinking' | 'system'; text: string }
+	| { kind: 'toolCall'; toolUseId: string; name: string; inputText: string }
+	| { kind: 'toolResult'; toolUseId: string | null; text: string }
+)
 
 export interface Identity {
 	accountId: string

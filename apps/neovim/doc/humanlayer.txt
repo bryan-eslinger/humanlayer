@@ -11,7 +11,8 @@ CONTENTS                                              *humanlayer*
 
 SETUP AND UPDATES                                      *humanlayer-setup*
 
-Requires Node 24+, Neovim 0.10+, Telescope, and plenary.nvim. Automated coverage
+Requires Node 24+, Neovim 0.10+, Telescope, plenary.nvim, render-markdown.nvim,
+and the markdown / markdown_inline Tree-sitter parsers. No icon integration is required. Install render-markdown with your plugin manager and both parsers with your Tree-sitter manager (:TSInstall markdown markdown_inline where supported). The renderer must expose render({ buf, config }); see README for pinned test dependencies and reproducible parser builds. Missing dependencies block conversation opening with setup guidance; nothing is downloaded at startup. Automated coverage
 uses Neovim 0.11.5. Build from the HumanLayer repository root: >
   bun install --frozen-lockfile
   bun --bun run --cwd apps/neovim build
@@ -38,7 +39,7 @@ HUMANLAYER_NVIM_SYNC_ORIGIN, and optional HUMANLAYER_NVIM_APP_ORIGIN.
 Use the CLI's matching environment option to log in. Tokens stay in TypeScript.
 No global mappings are installed unless explicitly configured.
 
-Lua and bridge require exact protocol 8. After updating, rebuild/copy both,
+Lua and bridge require exact protocol 9. After updating, rebuild/copy both,
 save editor work, fully quit Neovim, and relaunch your normal configuration.
 :HumanLayer restart replaces only the bridge; it does not reload cached Lua.
 
@@ -62,7 +63,7 @@ overview, not a second orchestrator-specific task list. Hidden buffers retain
 detail interests; wipe the final associated buffers to release them.
 
 In transcripts, c opens the composer, r / :HumanLayerRequests inspects pending
-requests, and Enter expands tool details. Request :HumanLayerRespond actions
+requests, [m / ]m visits top-level messages, and native zo / zc opens/closes activity folds. zO / zC works recursively on the fold under the cursor. Subagent events nest inside their parent activity, not the top-level message sequence. Tool text is always present: / searches never-expanded tools and follows your 'foldopen' setting. gs / :HumanLayerSource toggles Markdown source for the buffer; yank always copies underlying source. Windows share source mode but retain independent folds, cursor/topline anchors, and inherited 'wrap'. Renderer table wrapping is disabled for transcripts only. Configure transcriptMappings (compose, requests, previous_message, next_message, source) to replace defaults; false disables a mapping. Request :HumanLayerRespond actions
 show a preview and require explicit confirmation. Denial/question feedback uses
 a separate editor; it is memory-only across full editor exit. Unknown request
 responses are not retried. Viewing clears unread only, never approvals.
@@ -87,6 +88,8 @@ PROMPTS AND RECOVERY                                   *humanlayer-drafts*
 The transcript is read-only; the composer is separate Markdown. Persisted events
 refresh once per second, not token-by-token streaming. Updates never edit your
 composer or its undo history. Composer commands:
+
+Loading is explicitly labeled with incomplete search coverage. History transfers use bounded frames below 256 KiB and publish only after a complete validated commit. Interrupted or invalid transfers preserve published text. Full searchable bodies stay in bridge, Lua, and buffer memory; chunking bounds frames, not resident memory. Nothing is silently truncated. Native activity folds are independent of Markdown headings, including headings inside literal fenced tool output.
 
 :write                        Save locally; no send
 :close                        Hide without discarding
@@ -204,7 +207,7 @@ cleanup or public installer is provided.
 
 See apps/neovim/README.md for exact test commands. Ordinary tests require
 HUMANLAYER_TEST_TELESCOPE and HUMANLAYER_TEST_PLENARY, with optional
-HUMANLAYER_TEST_NODE / HUMANLAYER_TEST_NVIM. They use isolated state and fakes,
+HUMANLAYER_TEST_NODE / HUMANLAYER_TEST_NVIM, plus required HUMANLAYER_TEST_RENDER_MARKDOWN and HUMANLAYER_TEST_PARSERS runtime paths (parser/markdown.so and parser/markdown_inline.so on Linux). They use isolated state and fakes,
 including real Node/headless Neovim from an installation outside the checkout.
 test:live is separate, opt-in, and refuses unverified/nonlocal devstacks. Follow
 the repository test-it-locally workflow and README disposable-fixture setup.
