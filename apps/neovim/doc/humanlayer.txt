@@ -65,7 +65,9 @@ NAVIGATION AND ACTIONS                                 *humanlayer-commands*
 :HumanLayer task_actions  Telescope actions for current session or chosen task
 :HumanLayer hosts         Telescope host spotlight and placement summaries
 :HumanLayer needs_you     Unread, pending approvals, and failed/stalled sessions
-:HumanLayer create        Choose a host, then use its create action
+:HumanLayer create        Choose host, placement, workflow, and launch settings
+:HumanLayer workflow      Inspect current phase and explicitly choose next step
+:HumanLayer launch_drafts Recover preserved first/next-session launch drafts
 :HumanLayer archived      Explicitly unarchive an owned task
 :HumanLayer review        Choose a task's shared review threads
 :HumanLayer orchestrator  Choose a project's locally associated session
@@ -99,15 +101,11 @@ Request drafts autosave as private immutable revisions, including feedback, inac
 
 Override requestMappings.select, choices, previous_question, and next_question to replace Space, q, [m, and ]m; false disables a mapping. :HumanLayerRequestChoices returns to choices without a mapping. Defaults apply only to request buffers, never the composer or unrelated files.
 
-Host c / :HumanLayerCreate carries the chosen host into ordinary launch.
-Inspect sampled telemetry age and partial active-session labels; missing data
-is not zero. Choose project repositories or an absolute existing host directory,
-an existing preset or Freeform, agent/model, and permissions. Write the launch
-prompt, then :HumanLayerCreate or :write for a frozen preview. Only Create task
-dispatches. Repository sources must already be configured. Presets/setup can
-run tools as disclosed. Launch text/IDs remain memory-only; keep the editor
-open after unknown creation and use :HumanLayerReconcile for read-only lookup.
-No automatic creation retry occurs, even after an unconfirmed lookup.
+Host c / :HumanLayerCreate carries the chosen host into ordinary launch. Inspect sampled telemetry age and partial active-session labels; missing data is not zero. Choose project repositories or an absolute existing host directory, workflow, agent, host-catalog model, effort, and permissions through Telescope. Settings stay fixed after launch. Missing catalogs and unsupported settings block launch; availability/setup remains a daemon decision. Repository sources must already be configured. Presets/setup can run tools as disclosed beside the editable prompt.
+
+Launch-buffer :write / :HumanLayerCreate saves the exact submission and stable IDs, then starts once without another preview or confirmation. Editing, picker selection, and closing create nothing. Draft text, full settings, newer edits, and unknown identities persist privately across bridge/editor restart. :HumanLayer launch_drafts and :HumanLayer drafts restore without submitting, even before a task reaches the overview. Pending restores become unconfirmed; old unsent preparations return to editing. :HumanLayerReconcile reads saved IDs only; no launch retry occurs, even after an unconfirmed lookup. Keep the editor open after a failed private save.
+
+:HumanLayer workflow shows current phase and suggested next step. Select explicitly to reuse a newer unarchived sibling or choose settings for a matching skill prompt. Keep command/task reference on its first line; add instructions below it. Directory-backed next sessions use their source host/absolute directory; project-backed sessions require workspace identity and the v2 launch route. Missing placement blocks launch. Distinct RPI, outline-only, PRD/TDD, and freeform sequences remain; prose interviews are ordinary conversation. Reading/navigation never advances workflow or changes configured automatic progression. Sibling lookup is not atomic cross-client deduplication; reconcile unknown saved IDs rather than launching a replacement.
 
 Tree/transcript m / :HumanLayerTaskActions offers eligible rename, archive,
 or interruption. Archive explicitly chooses task-only or all-session cascade,
@@ -200,12 +198,13 @@ associations. Stale/archived/deleted/conflicting associations offer replacement
 or clearing, not automatic recreation. Clearing does not archive or stop work.
 
 Create freeform session uses the ordinary host/project launcher, Freeform only,
-with a visible harmless waiting prompt. Confirm its normal launch preview.
+with a visible harmless waiting prompt. Write to launch that waiting session.
 After confirmed creation/reconciliation, association is validated and starter
 instructions open in a SEPARATE preview. Nothing initializes without your send.
 If workspace setup/session startup makes it unavailable, wait, then select that
 same existing session and preview instructions. Do not create another task to
 retry initialization. Nothing polls initialization or automatically recreates it.
+Launch restore after full editor exit retains settings/IDs, not callbacks. After reconciliation, explicitly select the existing session to associate it and preview starter instructions.
 
 Choose Preview starter instructions to stage persistent editable composer text.
 Existing ordinary drafts are never overwritten. Edits autosave without writing; composer write sends directly. Edit, then prepare a new preview. :HumanLayerOrchestratorConfirm in the starter preview

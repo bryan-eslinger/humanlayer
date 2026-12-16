@@ -1,13 +1,29 @@
 local M = {}
 local function store() return require('humanlayer.store') end
 local function entry(...) return require('humanlayer.pickers.common').entry(...) end
+function M.launch_drafts()
+  local rows, context = {}, store().context
+  if not context or not context.organizationId then return rows end
+  local records, issues = require('humanlayer.drafts').list(context, 'launches', true)
+  for _, record in ipairs(records) do
+    local launch = record.launch
+    local row = entry('launch:' .. record.id, (launch.input.name or 'Next session') .. ' / ' .. launch.state,
+      { record.text, 'Restore only; nothing launches automatically.', record.submitted and 'Submitted prompt: ' .. record.submitted or 'Unsubmitted launch' })
+    row.record = record; rows[#rows + 1] = row
+  end
+  for _, issue in ipairs(issues) do
+    local row = entry(issue.path, 'Unreadable or unsupported launch draft', { 'The original file is preserved.', issue.path })
+    row.issue = issue; rows[#rows + 1] = row
+  end
+  return rows
+end
 function M.requests()
   local rows = {}
   for _, row in ipairs(require('humanlayer.needs_you').entries()) do if row.request then rows[#rows + 1] = row end end
   return rows
 end
 function M.drafts()
-  local context, rows = store().context, {}
+  local context, rows = store().context, M.launch_drafts()
   if not context or not context.organizationId then return rows end
   local function collect(scope, label, session)
     local records, issues = require('humanlayer.drafts').list(context, scope, true)
@@ -53,6 +69,7 @@ function M.restore(row)
   end
   local record = row.record
   if record.kind == 'message' then require('humanlayer.composer').restore(row.session, record)
+  elseif record.kind == 'launch' then require('humanlayer.launcher').restore(record)
   elseif record.kind == 'request' then require('humanlayer.request_view').open(record.request.inspected, record, vim.deepcopy(store().context))
   elseif record.kind == 'review' then require('humanlayer.comments').edit(record.review, record)
   elseif record.kind == 'queue' then
@@ -93,6 +110,7 @@ function M.open(kind, task)
       entry('needs_you', 'Open Needs you'), entry('requests', 'Inspect pending requests'), entry('queues', 'Browse queued messages'),
       entry('threads', 'Review threads'), entry('drafts', 'Recover drafts'), entry('hosts', 'Browse hosts'), entry('toggle', 'Toggle task tree'),
       entry('task_actions', 'Manage current task or session'),
+      entry('workflow', 'Open current workflow and suggested next step'), entry('create', 'Create task'), entry('launch_drafts', 'Recover launch drafts'),
     }
   end
   local titles = { requests = 'Pending requests', queues = 'Session queues', threads = 'Review threads', drafts = 'Recover drafts for visible tasks', actions = 'HumanLayer actions' }

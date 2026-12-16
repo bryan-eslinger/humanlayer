@@ -1,6 +1,7 @@
 local M = {}
 local paths = require('humanlayer.state_paths')
 local function kind(session)
+  if session == 'launches' then return 'launch' end
   if session:match('^review:') then return 'review' end
   if session:match('^association:') then return 'association' end
   if session:match('^request:') then return 'request' end
@@ -9,7 +10,7 @@ local function kind(session)
 end
 local function payload(draft)
   return { text = draft.text, outcome = draft.outcome, submitted = draft.submitted, review = draft.review,
-    association = draft.association, orchestrator = draft.orchestrator, submission = draft.submission, request = draft.request, queue = draft.queue }
+    association = draft.association, orchestrator = draft.orchestrator, submission = draft.submission, request = draft.request, queue = draft.queue, launch = draft.launch }
 end
 local function signature(draft) return vim.json.encode(payload(draft)) end
 local outcomes = { pending = true, unknown = true, rejected = true, queued = true, continued = true, saved = true }
@@ -20,9 +21,21 @@ local function fields(value, allowed)
   end
 end
 local function validate(value, expected)
-  fields(value, { text = 'string', outcome = 'string', submitted = 'string', review = 'table', association = 'boolean', orchestrator = 'table', submission = 'table', request = 'table', queue = 'table' })
+  fields(value, { text = 'string', outcome = 'string', submitted = 'string', review = 'table', association = 'boolean', orchestrator = 'table', submission = 'table', request = 'table', queue = 'table', launch = 'table' })
   assert(type(value.text) == 'string')
   assert(value.outcome == nil or outcomes[value.outcome])
+  if expected == 'launch' then
+    fields(value.launch, { input = 'table', state = 'string', prepared = 'table' })
+    assert(({ editing = true, preparing = true, prepared = true, pending = true, unknown = true, rejected = true, created = true })[value.launch.state])
+    fields(value.launch.input, { hostId = 'string', name = 'string', preset = 'string', projectId = 'string', repositoryIdentity = 'string', directory = 'string', agent = 'string', provider = 'string', model = 'string', effort = 'string', permissionsMode = 'string', taskId = 'string', sessionId = 'string', target = 'string' })
+    local input = value.launch.input
+    assert(input.hostId and input.agent and input.provider and input.model and input.permissionsMode)
+    if value.launch.prepared then
+      fields(value.launch.prepared, { preparationId = 'string', taskId = 'string', sessionId = 'string' })
+      assert(value.launch.prepared.taskId and value.launch.prepared.sessionId)
+    end
+    if value.launch.state == 'pending' or value.launch.state == 'unknown' or value.launch.state == 'created' then assert(value.launch.prepared) end
+  else assert(value.launch == nil) end
   if expected == 'queue' then require('humanlayer.queue_edit').validate(value.queue) else assert(value.queue == nil) end
   if expected == 'request' then
     require('humanlayer.request_response').validate(value.request)
@@ -84,7 +97,7 @@ function M.list(context, session, quiet)
   for _, record in pairs(records) do if record.parent and records[record.parent] then parents[record.parent] = true end end
   local heads = {}
   for id, record in pairs(records) do
-    if not parents[id] and (record.text ~= '' or record.queue or record.request or record.association or record.submitted or (record.review and record.outcome ~= 'saved')) then table.insert(heads, record) end
+    if not parents[id] and (record.text ~= '' or record.launch or record.queue or record.request or record.association or record.submitted or (record.review and record.outcome ~= 'saved')) then table.insert(heads, record) end
   end
   table.sort(heads, function(a, b) if a.time ~= b.time then return a.time > b.time end return a.id > b.id end)
   table.sort(issues, function(a, b) return a.path < b.path end)
@@ -94,7 +107,7 @@ function M.new(context, session, record)
   local draft = { context = vim.deepcopy(context), session = session, parent = record and record.id,
     draftId = record and record.draftId or paths.id(), text = record and record.text or '',
     outcome = record and record.outcome, submitted = record and record.submitted, review = record and record.review,
-    association = record and record.association, orchestrator = record and record.orchestrator, submission = record and record.submission, request = record and record.request, queue = record and record.queue }
+    association = record and record.association, orchestrator = record and record.orchestrator, submission = record and record.submission, request = record and record.request, queue = record and record.queue, launch = record and record.launch }
   if record and record.kind then draft.saved_signature = signature(draft) end
   return draft
 end

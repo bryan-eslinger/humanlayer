@@ -10,6 +10,7 @@ import { createReviews, type ReviewSource } from './services/reviews.ts'
 import { createSearch, type SearchSource } from './services/search.ts'
 import { createSessions, type SessionSource } from './services/sessions.ts'
 import { createTasks, type TaskSource } from './services/tasks.ts'
+import { createWorkflow, type WorkflowSource } from './services/workflow.ts'
 
 export interface Backend {
 	initialize(input: unknown): Promise<Identity>
@@ -18,6 +19,7 @@ export interface Backend {
 	queue?: QueueSource
 	requests?: RequestSource
 	tasks?: TaskSource
+	workflow?: WorkflowSource
 	diffs?: DiffSource
 	snapshots?: () => Snapshots
 	reviews?: ReviewSource
@@ -80,6 +82,16 @@ export function createHandlers(backend: Backend, notify: (method: string, params
 		return diffs
 	}
 	const tasks = backend.tasks && createTasks(backend.tasks, () => accountId)
+	const workflow = backend.workflow && backend.tasks && createWorkflow(backend.workflow, backend.tasks)
+	const requireWorkflow = () => {
+		requireReady()
+		if (!workflow)
+			throw new ProtocolError(
+				-32603,
+				'Could not open the workflow. Install matching bridge files and restart Neovim.',
+			)
+		return workflow
+	}
 	const requireTasks = () => {
 		requireReady()
 		if (!tasks) throw new ProtocolError(-32603, 'Could not manage tasks. Rebuild the bridge.')
@@ -151,6 +163,7 @@ export function createHandlers(backend: Backend, notify: (method: string, params
 	return {
 		handlers: {
 			'bridge.initialize': async (input: unknown) => {
+				workflow?.clear()
 				search?.clear()
 				const params = object(input)
 				if (params.protocolVersion !== PROTOCOL_VERSION) {
@@ -227,6 +240,10 @@ export function createHandlers(backend: Backend, notify: (method: string, params
 			'session.close': (input: unknown) => requireSessions().close(input),
 			'session.sendPrompt': (input: unknown) => requireSessions().sendPrompt(input),
 			'tasks.launchOptions': (input: unknown) => requireTasks().options(input),
+			'workflow.inspect': (input: unknown) => requireWorkflow().inspect(input),
+			'workflow.prepare': (input: unknown) => requireWorkflow().prepare(input),
+			'workflow.create': (input: unknown) => requireWorkflow().create(input),
+			'workflow.reconcile': (input: unknown) => requireWorkflow().reconcile(input),
 			'tasks.prepare': (input: unknown) => requireTasks().prepare(input),
 			'tasks.create': (input: unknown) => requireTasks().create(input),
 			'tasks.reconcile': (input: unknown) => requireTasks().reconcile(input),
@@ -245,6 +262,7 @@ export function createHandlers(backend: Backend, notify: (method: string, params
 				return requests.respond(input)
 			},
 			'bridge.shutdown': () => {
+				workflow?.clear()
 				search?.clear()
 				queue?.closeAll()
 				ready = false
@@ -258,6 +276,7 @@ export function createHandlers(backend: Backend, notify: (method: string, params
 			},
 		},
 		close: () => {
+			workflow?.clear()
 			search?.clear()
 			queue?.closeAll()
 			ready = false

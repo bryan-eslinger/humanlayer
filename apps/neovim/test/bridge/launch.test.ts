@@ -244,3 +244,34 @@ test('bridge recovery invalidates preparation and blocks creation that was await
 	await assert.rejects(service.create(prepared))
 	assert.equal(writes, 0)
 })
+
+test('full launch settings validate model effort and persist it on both first-session routes', async () => {
+	for (const directory of [false, true]) {
+		const source = taskFixture()
+		let effort: unknown
+		const create = source.create,
+			launchDraft = source.launchDraft
+		source.create = async (input) => {
+			effort = input.firstSession.effort
+			return create(input)
+		}
+		source.launchDraft = async (input) => {
+			effort = input.firstSession.effort
+			return launchDraft(input)
+		}
+		const service = createTasks(source, () => 'user')
+		const input = {
+			...launchInput,
+			effort: 'high',
+			...(directory ? { projectId: undefined, directory: '/host/directory' } : {}),
+		}
+		const prepared = await service.prepare(input)
+		assert.equal(prepared.effort, 'high')
+		assert.equal((await service.create(prepared)).outcome, 'created')
+		assert.equal(effort, 'high')
+		for (const invalid of [{ effort: 'invented' }, { model: 'invented' }, { provider: 'codex' }])
+			await assert.rejects(service.prepare({ ...input, ...invalid }))
+		source.models = async () => []
+		await assert.rejects(service.prepare(input))
+	}
+})

@@ -5,6 +5,7 @@ import { uuidv7 } from 'uuidv7'
 
 import { object, ProtocolError, text } from '../protocol.ts'
 import type { Host } from './hosts.ts'
+import { launchSettings, type LaunchModel } from './launch-settings.ts'
 
 type Inputs = RiptideApiInputs['tasks']
 type Project = RiptideApiOutputs['projects']['v2']['get']
@@ -23,6 +24,7 @@ export interface SessionRecord {
 	archived: boolean
 }
 export interface TaskSource {
+	models(hostId: string): Promise<LaunchModel[]>
 	hosts(): Promise<Host[]>
 	project(projectId: string, hostId: string): Promise<Project>
 	sources(projectId: string, hostId: string): Promise<Sources>
@@ -114,10 +116,12 @@ export function createTasks(source: TaskSource, account: () => string) {
 			const params = object(input),
 				hostId = text(params.hostId)
 			await host(hostId)
-			if (typeof params.projectId !== 'string') return { presets, repositories: [] }
+			const models = await source.models(hostId)
+			if (typeof params.projectId !== 'string') return { presets, models, repositories: [] }
 			const read = await recipe(params.projectId, hostId)
 			return {
 				presets,
+				models,
 				repositories: read.project.repositories.map((item) => ({
 					identity: item.repositoryIdentity,
 					default: item.default,
@@ -137,6 +141,7 @@ export function createTasks(source: TaskSource, account: () => string) {
 			const selected = presets.find((item) => item.id === params.preset)
 			if (!selected) throw new ProtocolError(-32602, 'Choose an existing workflow or freeform')
 			const selectedHost = await host(hostId)
+			const settings = launchSettings(await source.models(hostId), params)
 			const taskId = uuidv7(),
 				sessionId = uuidv7(),
 				eventId = uuidv7()
@@ -171,9 +176,7 @@ export function createTasks(source: TaskSource, account: () => string) {
 				hostId,
 				title,
 				text: sessionText,
-				codingAgent: params.agent,
-				provider: params.provider,
-				model: params.model,
+				...settings,
 				permissionsMode,
 				intent: selected.id === 'small' ? 'implementation' : undefined,
 			}
@@ -267,6 +270,7 @@ export function createTasks(source: TaskSource, account: () => string) {
 				agent: launch.payload.firstSession.codingAgent,
 				provider: launch.payload.firstSession.provider,
 				model: launch.payload.firstSession.model,
+				effort: launch.payload.firstSession.effort,
 				permissionsMode: launch.payload.firstSession.permissionsMode,
 				prompt,
 				firstPrompt: sessionText,
@@ -284,6 +288,8 @@ export function createTasks(source: TaskSource, account: () => string) {
 			prepared.state = 'pending'
 			try {
 				await host(prepared.launch.payload.firstSession.hostId)
+				const first = prepared.launch.payload.firstSession
+				launchSettings(await source.models(first.hostId), { ...first, agent: first.codingAgent })
 				if (prepared.launch.path === 'project') {
 					const current = await recipe(
 						prepared.launch.payload.projectId,

@@ -13,6 +13,7 @@ import { searchSource } from './adapters/search.ts'
 import { sessionSource } from './adapters/sessions.ts'
 import { snapshotStore, type Snapshots } from './adapters/snapshots.ts'
 import { taskSource } from './adapters/tasks.ts'
+import { workflowSource } from './adapters/workflow.ts'
 import { createHandlers } from './handlers.ts'
 import { object, text } from './protocol.ts'
 import type { ArtifactSource, ArtifactCommentSource } from './services/artifacts.ts'
@@ -26,12 +27,14 @@ import type { ReviewSource } from './services/reviews.ts'
 import type { SearchSource } from './services/search.ts'
 import type { SessionSource } from './services/sessions.ts'
 import type { TaskSource } from './services/tasks.ts'
+import type { WorkflowSource } from './services/workflow.ts'
 import { serve } from './transport.ts'
 
 let source: OverviewSource | undefined
 let sessions: SessionSource | undefined
 let requests: RequestSource | undefined
 let tasks: TaskSource
+let workflow: WorkflowSource
 let queue: QueueSource
 let diffs: DiffSource
 let snapshots: Snapshots
@@ -61,6 +64,7 @@ const registry = createHandlers(
 				hostSource(config, auth.token, identity.accountId),
 			)
 			tasks = taskSource(config, auth.token, identity.accountId)
+			workflow = workflowSource(config, auth.token)
 			sessions = sessionSource(config, auth.token)
 			queue = queueSource(config, auth.token)
 			reviews = reviewSource(config, auth.token, identity.accountId)
@@ -110,6 +114,7 @@ const registry = createHandlers(
 			},
 		},
 		tasks: {
+			models: (hostId) => tasks.models(hostId),
 			hosts: () => tasks.hosts(),
 			project: (...args) => tasks.project(...args),
 			sources: (...args) => tasks.sources(...args),
@@ -121,6 +126,12 @@ const registry = createHandlers(
 			rename: (input) => tasks.rename(input),
 			archive: (input) => tasks.archive(input),
 			interrupt: (input) => tasks.interrupt(input),
+		},
+		workflow: {
+			task: (id) => workflow.task(id),
+			sessions: (id) => workflow.sessions(id),
+			launch: (input) => workflow.launch(input),
+			create: (input) => workflow.create(input),
 		},
 		diffs: { follow: (...args) => diffs.follow(...args) },
 		snapshots: () => snapshots,

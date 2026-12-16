@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 
 import type { DiffComment } from '../../../../packages/db/src/tables/diff-comments.ts'
+import { RPI_SKILLS } from '../../../../packages/ui/src/constants/rpi-skill-metadata.ts'
 import type { FileRow, BodyRow } from '../../bridge/src/adapters/diff-streams.ts'
 import { snapshotStore, type Snapshots } from '../../bridge/src/adapters/snapshots.ts'
 import { createHandlers } from '../../bridge/src/handlers.ts'
@@ -12,6 +13,7 @@ import type { ArtifactThread } from '../../bridge/src/services/artifacts.ts'
 import { requestEntities, type RequestDetail } from '../../bridge/src/services/attention.ts'
 import { projectHost } from '../../bridge/src/services/hosts.ts'
 import type { QueueSnapshot } from '../../bridge/src/services/queue.ts'
+import type { WorkflowSession, WorkflowTask } from '../../bridge/src/services/workflow.ts'
 import { serve } from '../../bridge/src/transport.ts'
 import { taskFixture, projectId } from '../bridge/task-fixture.ts'
 
@@ -47,6 +49,49 @@ function acceptLaunch(taskId: string, sessionId: string, name: string, projectId
 	publishOverview?.()
 }
 const tasks = taskFixture()
+const workflowTasks: WorkflowTask[] = [false, true].map((project, index) => ({
+	id: `019b0df1-0000-7000-8000-00000000005${index}`,
+	slug: project ? 'project-workflow' : 'directory-workflow',
+	workflowType: 'prd_tdd',
+	worktreeTiming: 'never',
+	projectId: project ? projectId : null,
+	workspaceId: project ? projectId : null,
+	archived: false,
+}))
+const workflowFile = join(state, 'workflow-sessions.json')
+const workflowSessions: WorkflowSession[] = existsSync(workflowFile)
+	? JSON.parse(readFileSync(workflowFile, 'utf8'))
+	: workflowTasks.map((task, index) => ({
+			id: `019b0df1-0000-7000-8000-00000000006${index}`,
+			taskId: task.id,
+			createdAt: 1,
+			labels: ['rpi:research'],
+			hostId: 'host-selected',
+			workingDirectory: '/host/existing-task',
+			archived: false,
+		}))
+function acceptWorkflow(
+	input: { taskId?: string | null; text: string; hostId?: string; workingDirectory?: string },
+	sessionId: string,
+	route: string,
+) {
+	if (!input.taskId) throw new Error('Missing workflow task identity')
+	record(`workflow-create:${route}:${sessionId}`)
+	appendFileSync(join(state!, 'workflow-payloads.jsonl'), `${JSON.stringify({ route, input })}\n`)
+	const skill = RPI_SKILLS.find((skill) => input.text.startsWith(`/${skill.name} `))
+	workflowSessions.push({
+		id: sessionId,
+		taskId: input.taskId,
+		labels: skill ? [skill.label.name] : [],
+		hostId: input.hostId ?? 'host-selected',
+		workingDirectory: input.workingDirectory ?? '/host/existing-task',
+		createdAt: Date.now(),
+		archived: false,
+	})
+	writeFileSync(workflowFile, JSON.stringify(workflowSessions))
+	if (input.text.includes('Lose workflow response')) process.exit(0)
+	publishOverview?.()
+}
 const diffFixture = JSON.parse(await readFile(process.env.HUMANLAYER_TEST_DIFF as string, 'utf8')) as {
 	file: FileRow
 	baseline: BodyRow
@@ -117,6 +162,18 @@ function assertStopPayload(input: { sessionId: string }) {
 }
 const registry = createHandlers(
 	{
+		workflow: {
+			task: async (id) => workflowTasks.find((task) => task.id === id),
+			sessions: async (id) => workflowSessions.filter((session) => session.taskId === id),
+			launch: async (input) => {
+				acceptWorkflow(input, input.id!, 'directory')
+				return input.id!
+			},
+			create: async (input) => {
+				acceptWorkflow(input, input.sessionId!, 'project')
+				return input.sessionId!
+			},
+		},
 		orchestratorPrompt: __PROJECT_ORCHESTRATOR_PROMPT__,
 		orchestrator: {
 			project: async (id) => ({ id, name: 'Project', archived: false }),
@@ -280,6 +337,28 @@ const registry = createHandlers(
 						publish([
 							...fixture.entities,
 							{ kind: 'project', id: projectId, name: 'Orchestration project' },
+							...(process.env.HUMANLAYER_TEST_SUITE?.startsWith('launch')
+								? [
+										...workflowTasks.map(
+											(task): Entity => ({
+												kind: 'task',
+												id: task.id,
+												name: task.slug!,
+												projectId: task.projectId,
+											}),
+										),
+										...workflowSessions.map(
+											(session): Entity => ({
+												kind: 'session',
+												id: session.id,
+												taskId: session.taskId,
+												name: session.labels.join(', '),
+												hostId: session.hostId,
+												status: 'Done',
+											}),
+										),
+									]
+								: []),
 							...requestEntities(pendingRequests()),
 							projectHost({ host_id: 'host-selected', host_name: 'Chosen host', status: 'online' }),
 							...created

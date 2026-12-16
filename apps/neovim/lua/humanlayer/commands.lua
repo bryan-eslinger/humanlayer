@@ -1,6 +1,8 @@
 local M = {}
 function M.run(action)
   local actions = {
+    workflow = function() require('humanlayer.pickers.workflow').open() end,
+    launch_drafts = function() require('humanlayer.launcher').recover() end,
     search = function() require('humanlayer.pickers.content').open() end,
     search_conversations = function() require('humanlayer.pickers.content').open('conversation') end,
     search_artifacts = function() require('humanlayer.pickers.content').open('artifacts') end,

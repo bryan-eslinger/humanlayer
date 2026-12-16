@@ -17,7 +17,7 @@ function M.render(id)
   local session = store.entities['session:' .. id]
   local header = { session and session.name:gsub('[%c]', ' ') or 'Session', detail.stale and 'Offline - showing stale data' or 'Connected',
     detail.loading and 'Loading conversation - search coverage is incomplete' or 'Complete saved history',
-    'c: compose | r: requests | gq: queue (' .. (session and session.queuedCount or '?') .. ') | [m / ]m: messages | zo / zc: activity | gs: source', '' }
+    'c: compose | r: requests | gq: queue (' .. (session and session.queuedCount or '?') .. ') | :HumanLayer workflow: next step | [m / ]m: messages | zo / zc: activity | gs: source', '' }
   if detail.coverage then
     header[3] = detail.coverage.history == 'complete' and 'Complete saved history' or detail.coverage.history == 'loading' and 'Loading conversation - search coverage is incomplete' or 'Could not refresh saved history. Cached text remains available.'
     header[3] = header[3] .. (detail.coverage.live == 'ready' and ' | Live updates' or ' | Live updates unavailable - saved history refreshes independently')

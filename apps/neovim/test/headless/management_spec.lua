@@ -1,6 +1,6 @@
 local store = require('humanlayer.store')
 local hosts, launcher, actions = require('humanlayer.hosts'), require('humanlayer.launcher'), require('humanlayer.task_actions')
-store.identity({ accountId = 'management-user' })
+store.identity({ accountId = 'management-user', organizationId = 'management-org', environment = 'local', apiOrigin = 'http://localhost:8700', syncOrigin = 'http://localhost:8888' })
 store.state, store.stale = 'ready', false
 store.entities = {
   ['project:p1'] = { kind = 'project', id = 'p1', name = 'First project' },
@@ -29,7 +29,7 @@ package.loaded['humanlayer.bridge'] = {
   ensure = function() end, failed = function() error('Unexpected bridge failure') end,
   request = function(method, params, callback)
     table.insert(calls, { method = method, params = params })
-    if method == 'tasks.launchOptions' then callback(nil, { presets = { { id = 'freeform', label = 'Freeform' } }, repositories = { { identity = 'github.com/example/repo', default = true } } })
+    if method == 'tasks.launchOptions' then callback(nil, { models = { { provider = 'anthropic', value = 'opus', label = 'Opus', effortLevels = { 'high' }, supportsAutoMode = true } }, presets = { { id = 'freeform', label = 'Freeform' } }, repositories = { { identity = 'github.com/example/repo', default = true } } })
     elseif method == 'tasks.prepare' then callback(nil, { preparationId = 'prepared', taskId = params.prompt == 'Cancelled prompt' and 'cancelled-task' or 'new-task', sessionId = 'new-session', name = params.name,
       hostId = params.hostId, host = 'Chosen host', preset = 'Freeform', agent = params.agent, provider = params.provider, model = params.model, permissionsMode = params.permissionsMode,
       prompt = params.prompt, firstPrompt = params.prompt, placement = { repository = params.repositoryIdentity } })
@@ -65,13 +65,20 @@ local inputs = { 'Task name', 'opus' }
 vim.ui.input = function(_, callback) callback(table.remove(inputs, 1)) end
 vim.api.nvim_set_current_buf(host_buffer)
 vim.cmd('HumanLayerCreate')
+local function pick(value)
+  local current = require('telescope.actions.state').get_current_picker(vim.api.nvim_get_current_buf())
+  dofile(vim.env.HUMANLAYER_TEST_SPEC .. '/picker_helpers.lua').choose(current, value)
+end
+pick('2') -- Existing directory sorts before First project.
+pick('1'); pick('1'); pick('1'); pick('1'); pick('2'); pick('1')
 local entry = launcher.launches[#launcher.launches]
 assert(entry.input.hostId == 'chosen' and entry.input.projectId == 'p1' and entry.input.repositoryIdentity == 'github.com/example/repo')
+assert(entry.input.effort == 'high', 'Real Telescope settings propagate effort')
 vim.api.nvim_buf_set_lines(entry.buffer, 0, -1, false, { 'Exact launch prompt', '', '  indentation' })
 selections = { 'Create task' }
-vim.cmd('HumanLayerCreate')
+vim.cmd('write')
 assert(entry.state == 'pending' and calls[#calls].method == 'tasks.create')
-assert(not vim.bo[vim.api.nvim_get_current_buf()].modifiable, 'Launch preview is read-only')
+assert(vim.bo[vim.api.nvim_get_current_buf()].modifiable, 'Write launches directly without replacing the editable prompt')
 assert(entry.prepared.prompt == 'Exact launch prompt\n\n  indentation')
 local count = #calls
 launcher.send(entry)
@@ -110,10 +117,35 @@ actions.archive('t1', true)
 assert(#calls == count)
 local cancelled = launcher.edit(entry.input)
 vim.api.nvim_buf_set_lines(cancelled.buffer, 0, -1, false, { 'Cancelled prompt' })
-selections = { 'Cancel' }
-launcher.prepare(cancelled)
-assert(cancelled.state == 'editing' and cancelled.prepared == nil, 'Cancelling a preview returns to editable launch text without sending')
-assert(calls[#calls].method == 'tasks.prepare')
+count = #calls
+vim.cmd('hide')
+assert(cancelled.state == 'editing' and cancelled.prepared == nil and #calls == count, 'Closing a prompt preserves it without launching')
+local records = require('humanlayer.drafts').list(cancelled.context, 'launches')
+assert(vim.tbl_contains(vim.tbl_map(function(record) return record.text end, records), 'Cancelled prompt'))
+local drafts = require('humanlayer.drafts')
+local base
+for _, record in ipairs(records) do if record.text == 'Cancelled prompt' then base = record end end
+local branches = {}
+for index = 1, 2 do
+  local draft = drafts.new(cancelled.context, 'launches', base)
+  draft.text = 'Concurrent launch branch ' .. index
+  assert(drafts.save(draft))
+end
+for _, record in ipairs(drafts.list(cancelled.context, 'launches')) do
+  if record.text:find('Concurrent launch branch', 1, true) then branches[#branches + 1] = launcher.restore(record) end
+end
+assert(#branches == 2 and branches[1].buffer ~= branches[2].buffer, 'Concurrent launch heads restore independently without overwriting each other')
+assert(#calls == count, 'Restoring concurrent launch revisions never dispatches')
+local save = drafts.save
+drafts.save = function() return nil end
+launcher.prepare(branches[1])
+assert(branches[1].state == 'editing' and #calls == count, 'Failed private save blocks launch preparation')
+drafts.save = save
+require('humanlayer.views').content(branches[1].buffer)
+local destination = vim.fn.tempname()
+assert(not pcall(vim.cmd, 'write ' .. vim.fn.fnameescape(destination)))
+assert(vim.fn.filereadable(destination) == 0 and #calls == count, 'Alternate writes neither export sensitive launch drafts nor start them')
+assert(not vim.bo[branches[1].buffer].modeline and not vim.bo[branches[1].buffer].swapfile and not vim.bo[branches[1].buffer].undofile)
 local original_request = package.loaded['humanlayer.bridge'].request
 package.loaded['humanlayer.bridge'].request = function(method, params, callback)
   table.insert(calls, { method = method, params = params })

@@ -12,6 +12,16 @@ vim.ui.select = function(items, options, callback)
 end
 vim.ui.input = function(options, callback) callback(options.prompt == 'Task name: ' and 'Orchestration acceptance' or 'opus') end
 orchestrator.create(project, vim.deepcopy(store.context))
+local helpers = dofile(vim.env.HUMANLAYER_TEST_SPEC .. '/picker_helpers.lua')
+for _ = 1, 7 do
+  local picker
+  assert(vim.wait(5000, function()
+    local ok, current = pcall(require('telescope.actions.state').get_current_picker, vim.api.nvim_get_current_buf())
+    if ok then picker = current end
+    return picker ~= nil
+  end))
+  helpers.choose(picker, '1')
+end
 assert(vim.wait(5000, function() return #launcher.launches > 0 end))
 local launch = launcher.launches[1]
 assert(launch.input.projectId == project and launch.input.preset == 'freeform')

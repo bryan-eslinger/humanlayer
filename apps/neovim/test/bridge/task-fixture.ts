@@ -30,6 +30,22 @@ export const config = {
 }
 export function taskFixture(): TaskSource {
 	return {
+		models: async () => [
+			{
+				provider: 'anthropic',
+				value: 'opus',
+				label: 'Opus',
+				effortLevels: ['low', 'medium', 'high', 'max'],
+				supportsAutoMode: true,
+			},
+			{
+				provider: 'codex',
+				value: 'gpt-5',
+				label: 'GPT-5',
+				effortLevels: ['low', 'medium', 'high'],
+				supportsAutoMode: false,
+			},
+		],
 		hosts: async () => [projectHost({ host_id: 'host-selected', host_name: 'Chosen host', status: 'online' })],
 		project: async () => ({
 			project: {

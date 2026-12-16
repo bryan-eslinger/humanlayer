@@ -11,6 +11,7 @@ local function stop_child(after)
   cancel_timer()
   M.epoch = M.epoch + 1
   require('humanlayer.subscriptions').disconnected()
+  if package.loaded['humanlayer.launcher'] then require('humanlayer.launcher').disconnected() end
   local pending = M.pending
   M.pending = {}
   for finish in pairs(pending) do finish({ code = -32000 }) end
@@ -54,7 +55,7 @@ function M.request(method, params, callback)
     done = true
     timer:stop(); timer:close()
     M.pending[finish] = nil
-    if epoch == M.epoch or method:match('^review%.') or method == 'queue.write' or method == 'session.sendPrompt' or method == 'request.respond' or method == 'tasks.create' or method == 'tasks.rename' or method == 'tasks.archive' or method == 'session.interrupt' then callback(err, result) end
+    if epoch == M.epoch or method:match('^review%.') or method == 'queue.write' or method == 'session.sendPrompt' or method == 'request.respond' or method == 'tasks.create' or method == 'workflow.create' or method == 'tasks.rename' or method == 'tasks.archive' or method == 'session.interrupt' then callback(err, result) end
   end
   M.pending[finish] = true
   timer:start(20000, 0, vim.schedule_wrap(function()
