@@ -63,10 +63,10 @@ assert(vim.wait(5000, function() return comments.entries[commentbuf].draft.outco
 local list = review.open(task)
 assert(vim.wait(5000, function() return store.reviews[task] and #store.reviews[task].entities == 1 end))
 review.prepare(task)
-assert(vim.wait(5000, function() return review.previews[vim.api.nvim_get_current_buf()] ~= nil end))
+assert(vim.wait(5000, function() return require('humanlayer.feedback').entries[vim.api.nvim_get_current_buf()] ~= nil end))
 local preview = vim.api.nvim_get_current_buf()
-vim.cmd('HumanLayerReviewConfirm')
-assert(vim.wait(5000, function() return review.previews[preview].state == 'queued' end))
+vim.cmd('write')
+assert(vim.wait(5000, function() return require('humanlayer.feedback').entries[preview].draft.outcome == 'queued' end))
 assert(not store.reviews[task].entities[1].resolved)
 local thread = store.reviews[task].entities[1]
 vim.api.nvim_set_current_buf(list)

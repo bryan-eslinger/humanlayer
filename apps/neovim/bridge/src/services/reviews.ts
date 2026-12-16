@@ -158,6 +158,31 @@ export function createReviews(
 		return [...diffThreads, ...artifactThreads]
 	}
 	return {
+		async sendFeedback(input: unknown) {
+			const params = object(input),
+				generation = epoch
+			const taskId = text(params.taskId),
+				sessionId = text(params.sessionId),
+				body = text(params.text)
+			if (!body.trim() || (params.mode !== 'normal' && params.mode !== 'interrupt'))
+				throw new ProtocolError(-32602, 'Enter feedback and choose normal or interrupt delivery')
+			const recipient = (await source.recipients(taskId)).find(
+				(row) => row.id === sessionId && row.taskId === taskId && row.eligible,
+			)
+			if (!recipient || generation !== epoch) return { outcome: 'rejected' }
+			try {
+				const result = await source.send({
+					sessionId,
+					text: body,
+					intent: params.mode === 'interrupt' ? 'interrupt_and_send' : 'send',
+					messageId: randomUUID(),
+					eventId: randomUUID(),
+				})
+				return { outcome: result.kind }
+			} catch {
+				return { outcome: 'unknown' }
+			}
+		},
 		async freeze(input: unknown): Promise<ReviewDraft> {
 			const params = object(input),
 				handle = text(params.handle)

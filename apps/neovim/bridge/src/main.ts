@@ -123,6 +123,10 @@ const registry = createHandlers(
 			task: (id) => tasks.task(id),
 			session: (id) => tasks.session(id),
 			archived: () => tasks.archived(),
+			managementSessions: (id) => {
+				if (!tasks.managementSessions) throw new Error('Not initialized')
+				return tasks.managementSessions(id)
+			},
 			rename: (input) => tasks.rename(input),
 			archive: (input) => tasks.archive(input),
 			interrupt: (input) => tasks.interrupt(input),
@@ -133,7 +137,12 @@ const registry = createHandlers(
 			launch: (input) => workflow.launch(input),
 			create: (input) => workflow.create(input),
 		},
-		diffs: { follow: (...args) => diffs.follow(...args) },
+		diffs: {
+			follow: async (taskId, bodies, signal, publish) => {
+				await search.authorize(taskId, signal)
+				return diffs.follow(taskId, bodies, signal, publish)
+			},
+		},
 		snapshots: () => snapshots,
 		orchestratorPrompt: __PROJECT_ORCHESTRATOR_PROMPT__,
 		orchestrator: {
@@ -143,7 +152,10 @@ const registry = createHandlers(
 			recipients: (id) => orchestrator.recipients(id),
 		},
 		artifacts: {
-			list: (...args) => artifacts.list(...args),
+			list: async (taskId, signal) => {
+				await search.authorize(taskId, signal ?? AbortSignal.timeout(18_000))
+				return artifacts.list(taskId, signal)
+			},
 			content: (...args) => artifacts.content(...args),
 			external: (...args) => artifacts.external(...args),
 			versions: (...args) => artifacts.versions(...args),

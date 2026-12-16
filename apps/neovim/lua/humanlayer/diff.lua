@@ -97,6 +97,7 @@ local function buffer(view, path, side)
   vim.keymap.set('n', 'c', function() local line = vim.api.nvim_win_get_cursor(0)[1]; require('humanlayer.comments').open(view, buf, line, line) end, { buffer = buf, desc = 'Comment on captured line' })
   vim.keymap.set('x', 'c', ":HumanLayerComment<CR>", { buffer = buf, desc = 'Comment on captured selection' })
   require('humanlayer.review').bind(buf, view.taskId)
+  require('humanlayer.links').bind(buf, function() return view.taskId end)
   vim.api.nvim_create_autocmd({ 'BufWriteCmd', 'FileWriteCmd', 'FileAppendCmd' }, { buffer = buf, callback = function()
     error('Captured review copies cannot be written. Save local edits elsewhere before refreshing.')
   end })
@@ -150,7 +151,7 @@ function M.refresh(view)
         end
       end)
     end
-    if view.latest and view.latest.handle ~= comparison.handle then M.refresh(view) end
+    if view.latest and view.latest.handle ~= comparison.handle then view.status = 'New capture available; :HumanLayerDiffRefresh loads it explicitly.' end
   end)
 end
 function M.update(event)
@@ -161,7 +162,11 @@ function M.update(event)
   if view.status_buffer and vim.api.nvim_buf_is_valid(view.status_buffer) then
     require('humanlayer.views').write(view.status_buffer, { view.path, view.status, 'Review copies are not remote workspace files.' })
   end
-  if event.availability == 'ready' and type(event.comparison) == 'table' then view.latest = event.comparison; M.refresh(view) end
+  if event.availability == 'ready' and type(event.comparison) == 'table' then
+    view.latest = event.comparison
+    if not view.buffers then M.refresh(view)
+    elseif view.displayed ~= view.latest.handle then view.status = 'New capture available; :HumanLayerDiffRefresh loads it explicitly.' end
+  end
   for _, buf in ipairs(view.buffers or {}) do
     if vim.api.nvim_buf_is_valid(buf) then M.associate(view, buf, buf == view.buffers[1] and 'old' or 'new') end
   end

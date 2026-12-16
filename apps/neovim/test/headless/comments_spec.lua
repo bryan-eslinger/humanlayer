@@ -16,7 +16,7 @@ package.loaded['humanlayer.bridge'] = { ensure = function() end, request = funct
   elseif method == 'review.reconcile' then callback(nil, { outcome = 'saved' })
   elseif method == 'review.subscribe' then callback(nil, { subscriptionId = 'comments', generation = 'gen' })
   elseif method == 'review.prepareDelivery' then serial = serial + 1; callback(nil, { preparationId = 'prepared-' .. serial, taskId = input.taskId, recipient = { id = 'fixed-session', name = 'Fixed recipient' }, text = '<diff_comments>Exact immutable feedback</diff_comments>', threadIds = { 'root' } })
-  elseif method == 'review.sendPrepared' then callback(nil, { outcome = 'queued' })
+  elseif method == 'review.sendFeedback' then save_callback = callback
   else callback(nil, {}) end
 end }
 local loaded = diff.loaded
@@ -67,14 +67,23 @@ vim.cmd('HumanLayerCommentReconcile')
 assert(comments.entries[unknown].draft.outcome == 'saved')
 review.prepare('task-comments')
 local previewbuf = vim.api.nvim_get_current_buf()
-assert(table.concat(vim.api.nvim_buf_get_lines(previewbuf, 0, -1, false), '\n'):find('fixed-session', 1, true))
-assert(vim.api.nvim_buf_get_lines(previewbuf, 1, 2, false)[1] == 'Included threads: root')
-assert(not vim.bo[previewbuf].modifiable)
-review.confirm(previewbuf)
-review.confirm(previewbuf)
+assert(vim.wo.winbar:find('fixed-session', 1, true))
+assert(vim.bo[previewbuf].modifiable)
+local feedback = require('humanlayer.feedback')
+assert(feedback.entries[previewbuf].draft.feedback.threadIds[1] == 'root')
+vim.cmd('write')
+vim.cmd('write')
+assert(calls[#calls].input.mode == 'normal' and calls[#calls].input.sessionId == 'fixed-session')
+vim.api.nvim_buf_set_lines(previewbuf, 0, -1, false, { 'Newer feedback while sending' })
+save_callback(nil, { outcome = 'queued' })
+assert(feedback.entries[previewbuf].draft.text == 'Newer feedback while sending')
+vim.cmd('write!')
+assert(calls[#calls].input.mode == 'interrupt')
+save_callback(nil, { outcome = 'continued' })
+assert(feedback.entries[previewbuf].draft.text == '')
 local sends = 0
-for _, call in ipairs(calls) do if call.method == 'review.sendPrepared' then sends = sends + 1 end; assert(call.method ~= 'review.resolve') end
-assert(sends == 1)
+for _, call in ipairs(calls) do if call.method == 'review.sendFeedback' then sends = sends + 1 end; assert(call.method ~= 'review.resolve') end
+assert(sends == 2)
 review.event({ taskId = 'task-comments', subscriptionId = 'comments', generation = 'obsolete', seq = 1, kind = 'snapshot', entities = { { id = 'wrong' } } })
 assert(#store.reviews['task-comments'].entities == 0)
 review.event({ taskId = 'task-comments', subscriptionId = 'comments', generation = 'gen', seq = 1, kind = 'snapshot', entities = {} })
@@ -82,9 +91,17 @@ assert(not store.reviews['task-comments'].stale)
 review.prepare('task-comments')
 local expired = vim.api.nvim_get_current_buf()
 review.disconnected()
+vim.cmd('write!')
+save_callback({ code = -32000 })
+local saved = require('humanlayer.drafts').list(store.context, 'feedback:task-comments')[1]
+assert(saved.outcome == 'unknown' and saved.submission.mode == 'interrupt')
 count = #calls
-review.confirm(expired)
-assert(#calls == count, 'Recovery invalidates previews without sending')
+vim.cmd('write')
+assert(#calls == count, 'Unknown feedback never replays')
+local restored = feedback.open('task-comments', saved)
+assert(feedback.entries[restored].draft.outcome == 'unknown' and #calls == count)
+vim.cmd('write!')
+assert(#calls == count, 'Feedback restores independently without replay')
 local old_context = vim.deepcopy(store.context)
 store.context.accountId = 'different-user'
 count = #calls

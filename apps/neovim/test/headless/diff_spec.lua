@@ -55,6 +55,8 @@ assert(vim.fn.filereadable(root .. '/forbidden-copy') == 0 and vim.fn.filereadab
 vim.o.backup, vim.o.writebackup = backup, writebackup
 local second = stage(2, 'base update\n', 'current update is longer\n')
 diff.update({ viewId = view.id, availability = 'ready', comparison = second })
+assert(diff.loaded(view).handle == first.handle, 'Incoming captures do not silently replace reviewed bytes')
+diff.refresh(view)
 local refreshed = vim.wait(2000, function() local loaded = diff.loaded(view); return loaded and loaded.handle == second.handle end)
 assert(refreshed, 'Autoread must reload both clean buffers and associate exact contents: ' .. vim.inspect({ first = vim.api.nvim_buf_get_lines(view.buffers[1], 0, -1, false), second = vim.api.nvim_buf_get_lines(view.buffers[2], 0, -1, false), old = vim.b[view.buffers[1]].humanlayer_comparison, new = vim.b[view.buffers[2]].humanlayer_comparison, status = view.status, displayed = view.displayed, autoread = vim.bo[view.buffers[1]].autoread, modified = vim.bo[view.buffers[1]].modified }))
 assert(vim.o.autoread == true)
@@ -63,6 +65,7 @@ local prompts = 0
 local decline = vim.api.nvim_create_autocmd('FileChangedShell', { callback = function() prompts = prompts + 1; vim.v.fcs_choice = '' end })
 local third = stage(3, 'another base\n', 'another version, with a different length\n')
 diff.update({ viewId = view.id, availability = 'ready', comparison = third })
+diff.refresh(view)
 local declined = vim.wait(2000, function() return prompts >= 2 end)
 assert(declined, 'Autoread disabled uses normal external-change handling: ' .. vim.inspect({ prompts = prompts, global = vim.go.autoread, old_ar = vim.api.nvim_get_option_value('autoread', { buf = view.buffers[1] }), new_ar = vim.api.nvim_get_option_value('autoread', { buf = view.buffers[2] }), displayed = view.displayed, loaded = diff.loaded(view) }))
 assert(diff.loaded(view).handle == second.handle, 'Waiting-for-reload buffers cannot acquire the latest comparison')
@@ -90,6 +93,7 @@ assert(resolved, vim.inspect({ displayed = view.displayed, old = vim.b[view.buff
 local fifth = stage(5, 'staged base\n', 'staged version\n')
 defer_callback = true
 diff.update({ viewId = view.id, availability = 'ready', comparison = fifth })
+diff.refresh(view)
 vim.bo[view.buffers[1]].modifiable = true
 local finish = defer_callback
 defer_callback = nil
@@ -119,6 +123,7 @@ diff.update({ viewId = empty.id, availability = 'ready', comparison = empty_comp
 assert(diff.loaded(empty).oldHash == vim.fn.sha256('') and diff.loaded(empty).newHash == vim.fn.sha256('\n'), 'Empty sides differ from a single empty line')
 local bom = stage(7, '\239\187\191old without newline', 'new without newline')
 diff.update({ viewId = empty.id, availability = 'ready', comparison = bom })
+diff.refresh(empty)
 assert(vim.wait(2000, function() local loaded = diff.loaded(empty); return loaded and loaded.handle == bom.handle end), 'BOM and missing final newline preserve exact association')
 diff.reset()
 vim.o.autoread = original_autoread

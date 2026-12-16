@@ -17,7 +17,9 @@ local function run()
     vim.cmd('bwipeout')
     assert(package.loaded['humanlayer.bridge'] == nil, 'Reading native help must not start a bridge')
   end
-  if vim.env.HUMANLAYER_TEST_SUITE == 'smoke' then
+  if vim.env.HUMANLAYER_TEST_SUITE == 'review-management' then
+    dofile(assert(vim.env.HUMANLAYER_TEST_SPEC) .. '/review_management_spec.lua')
+  elseif vim.env.HUMANLAYER_TEST_SUITE == 'smoke' then
     dofile(assert(vim.env.HUMANLAYER_TEST_SPEC) .. '/smoke_spec.lua')
   elseif vim.env.HUMANLAYER_TEST_SUITE == 'conversation-restore' then
     dofile(assert(vim.env.HUMANLAYER_TEST_SPEC) .. '/conversation_restore_spec.lua')

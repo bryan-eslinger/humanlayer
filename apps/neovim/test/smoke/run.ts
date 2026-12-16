@@ -96,7 +96,7 @@ try {
 				'artifact',
 				'artifact-restore',
 			]
-		: ['headless']) {
+		: ['headless', 'review-management']) {
 		const result: SpawnSyncReturns<string> = spawnSync(nvim, args, {
 			cwd: temporary,
 			timeout: 30_000,

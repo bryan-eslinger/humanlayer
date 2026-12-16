@@ -1,4 +1,4 @@
-local M = { interests = {}, previews = {}, uncertain = {}, buffers = {} }
+local M = { interests = {}, uncertain = {}, buffers = {} }
 local function store() return require('humanlayer.store') end
 local function warn(err)
   local message = 'Could not complete the review action. Reconnect and inspect saved threads before retrying.'
@@ -24,7 +24,6 @@ function M.disconnected()
     entry.active, entry.pending = false, false
     if store().reviews[id] then store().reviews[id].stale, store().reviews[id].subscription = true, nil end
   end
-  for _, entry in pairs(M.previews) do if entry.state == 'prepared' then entry.state = 'expired' end end
 end
 function M.event(event)
   local detail = store().reviews[event.taskId]
@@ -59,34 +58,19 @@ function M.bind(buf, taskId)
   vim.api.nvim_buf_create_user_command(buf, 'HumanLayerReview', function() M.open(taskId) end, {})
   vim.api.nvim_buf_create_user_command(buf, 'HumanLayerReviewSend', function() M.prepare(taskId) end, {})
   vim.api.nvim_buf_create_user_command(buf, 'HumanLayerReviewDrafts', function() require('humanlayer.comments').restore(taskId) end, {})
+  vim.api.nvim_buf_create_user_command(buf, 'HumanLayerFeedbackDrafts', function() require('humanlayer.feedback').recover(taskId) end, {})
 end
 function M.prepare(taskId)
   if store().state ~= 'ready' then warn(); return end
   local context, epoch = vim.deepcopy(store().context), require('humanlayer.subscriptions').epoch
   require('humanlayer.bridge').request('review.prepareDelivery', { taskId = taskId }, function(err, preview)
     if err or epoch ~= require('humanlayer.subscriptions').epoch or not vim.deep_equal(context, store().context) then warn(err); return end
-    local buf = require('humanlayer.views').buffer('humanlayer://review-preview/' .. preview.preparationId)
-    local lines = { 'Send feedback to ' .. preview.recipient.name:gsub('[\r\n]', ' ') .. ' (' .. preview.recipient.id .. ')', 'Included threads: ' .. table.concat(preview.threadIds, ', '), 'Threads stay open. Busy sessions queue feedback. This exact text will be sent:', '' }
-    vim.list_extend(lines, vim.split(preview.text, '\n', { plain = true }))
-    require('humanlayer.views').write(buf, lines)
-    local entry = { preview = preview, context = context, state = 'prepared' }
-    M.previews[buf] = entry
-    vim.api.nvim_buf_create_user_command(buf, 'HumanLayerReviewConfirm', function() M.confirm(buf) end, {})
-    require('humanlayer.views').content(buf)
-    vim.notify('Inspect the exact recipient and feedback, then :HumanLayerReviewConfirm. Close the preview to cancel.')
+    require('humanlayer.feedback').open(taskId, { text = preview.text, feedback = { taskId = taskId, sessionId = preview.recipient.id, name = preview.recipient.name, threadIds = preview.threadIds } })
+    vim.notify('Inspect and edit feedback before sending. :w sends normally; :w! interrupts and sends. Threads stay open. :HumanLayerFeedbackContext shows the collected thread IDs.')
   end)
 end
 function M.confirm(buf)
-  local entry = M.previews[buf]
-  if not entry or entry.state ~= 'prepared' or store().state ~= 'ready' or not vim.deep_equal(entry.context, store().context) then warn(); return end
-  entry.state = 'pending'
-  require('humanlayer.bridge').request('review.sendPrepared', { preparationId = entry.preview.preparationId }, function(err, result)
-    entry.state = err and 'unknown' or (result and result.outcome or 'unknown')
-    if vim.api.nvim_buf_is_valid(buf) then vim.b[buf].humanlayer_delivery_outcome = entry.state end
-    if entry.state == 'queued' or entry.state == 'continued' then vim.notify('Feedback sent. Threads stay open; resolve them separately after verification.')
-    elseif entry.state == 'unknown' then vim.notify('Could not confirm feedback delivery. Inspect the conversation and queued messages before explicitly preparing another batch.', vim.log.levels.WARN)
-    else vim.notify('Could not deliver this batch. Inspect session access and prepare a new preview.', vim.log.levels.WARN) end
-  end)
+  require('humanlayer.feedback').send(buf, 'normal')
 end
 function M.resolve(taskId, thread, resolved)
   local key = require('humanlayer.state_paths').scope(store().context) .. ':' .. thread.id

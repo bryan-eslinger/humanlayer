@@ -15,6 +15,34 @@ export function taskSource(config: Config, token: () => Promise<string>, account
 	}): TaskRecord => ({ id: row.id, name: row.name, archived: row.archived, owner: row.resource_owner_user_id })
 	return {
 		...launchAdapter(config, token),
+		async managementSessions(taskId) {
+			const result: (SessionRecord & { name: string })[] = []
+			for (let offset = 0; ; offset += 1000) {
+				const { rows } = await (
+					await client()
+				).sync.sessions(
+					{
+						where: { type: 'comparison', field: ['task_id'], operator: 'eq', value: taskId },
+						limit: 1000,
+						offset,
+					},
+					options(),
+				)
+				result.push(
+					...rows
+						.filter((row) => row.task_id === taskId)
+						.map((row) => ({
+							id: row.id,
+							taskId: row.task_id,
+							name: row.title || row.id,
+							creator: row.created_by,
+							status: row.status,
+							archived: row.archived,
+						})),
+				)
+				if (rows.length < 1000) return result
+			}
+		},
 		hosts: () => hostSource(config, token, accountId).list(options().signal),
 		async task(id) {
 			const { rows } = await (

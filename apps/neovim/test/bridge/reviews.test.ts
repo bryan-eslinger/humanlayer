@@ -242,6 +242,66 @@ test('recipient loss never substitutes, restart expires previews, unknown sends 
 		await f.cleanup()
 	}
 })
+test('editable feedback pins recipient and supports both intents without resolving; preflight and recovery fail closed', async () => {
+	const f = await fixture()
+	try {
+		const preview = await f.service.prepareDelivery({ taskId: 'task' })
+		for (const mode of ['normal', 'interrupt']) {
+			assert.equal(
+				(
+					await f.service.sendFeedback({
+						taskId: 'task',
+						sessionId: preview.recipient.id,
+						text: 'Edited exact feedback',
+						mode,
+					})
+				).outcome,
+				'queued',
+			)
+			const input = f.calls.at(-1)!.input as Parameters<ReviewSource['send']>[0]
+			assert.equal(input.text, 'Edited exact feedback')
+			assert.equal(input.sessionId, 'latest')
+			assert.equal(input.intent, mode === 'normal' ? 'send' : 'interrupt_and_send')
+		}
+		assert(f.calls.every((call) => call.action === 'send'))
+		f.setRecipients([
+			{ id: 'other', taskId: 'task', name: 'Other', status: 'running', activity: 100, eligible: true },
+		])
+		assert.equal(
+			(
+				await f.service.sendFeedback({
+					taskId: 'task',
+					sessionId: 'latest',
+					text: 'Do not substitute',
+					mode: 'normal',
+				})
+			).outcome,
+			'rejected',
+		)
+		assert.equal(f.calls.length, 2)
+		await assert.rejects(f.service.sendFeedback({ taskId: 'task', sessionId: 'other', text: ' ', mode: 'normal' }))
+		let release!: () => void
+		f.source.recipients = () =>
+			new Promise((resolve) => {
+				release = () =>
+					resolve([
+						{ id: 'latest', taskId: 'task', name: 'Busy', status: 'running', activity: 1, eligible: true },
+					])
+			})
+		const pending = f.service.sendFeedback({
+			taskId: 'task',
+			sessionId: 'latest',
+			text: 'Old account',
+			mode: 'interrupt',
+		})
+		f.service.clear()
+		release()
+		assert.equal((await pending).outcome, 'rejected')
+		assert.equal(f.calls.length, 2)
+	} finally {
+		await f.cleanup()
+	}
+})
 test('reply persistence, ordered subscriptions and release do not send or resolve', async () => {
 	const f = await fixture()
 	try {

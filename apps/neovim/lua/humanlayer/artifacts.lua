@@ -109,6 +109,7 @@ function M.retained(capture, mode)
   vim.bo[buf].swapfile, vim.bo[buf].undofile, vim.bo[buf].modeline = false, false, false
   vim.api.nvim_create_autocmd({ 'BufWriteCmd', 'FileWriteCmd', 'FileAppendCmd' }, { buffer = buf, callback = function() error('Artifact buffers are captured review copies. Host files are not editable here.') end })
   require('humanlayer.review').bind(buf, capture.taskId)
+  require('humanlayer.links').bind(buf, function() return capture.taskId end)
   M.acquire(capture.taskId, buf)
   vim.api.nvim_create_autocmd('BufWipeout', { buffer = buf, once = true, callback = function() M.release(capture.taskId, buf) end })
   vim.api.nvim_buf_create_user_command(buf, 'HumanLayerComment', function(opts) M.comment(buf, opts.line1, opts.line2) end, { range = true })

@@ -13,6 +13,7 @@ M.values = {
   syncOrigin = vim.env.HUMANLAYER_NVIM_SYNC_ORIGIN,
   appOrigin = vim.env.HUMANLAYER_NVIM_APP_ORIGIN,
   externalOpener = {},
+  workspaceRoots = {},
 }
 function M.setup(options)
   M.values = vim.tbl_deep_extend('force', M.values, options or {})

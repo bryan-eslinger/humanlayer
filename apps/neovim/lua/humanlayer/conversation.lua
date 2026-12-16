@@ -77,6 +77,10 @@ function M.open(id, display)
       local session = require('humanlayer.store').entities['session:' .. id]
       return session and session.taskId, id
     end)
+    require('humanlayer.links').bind(buffer, function()
+      local session = require('humanlayer.store').entities['session:' .. id]
+      return session and session.taskId
+    end)
     vim.api.nvim_create_autocmd({ 'BufWinEnter', 'BufEnter' }, { buffer = buffer, callback = function()
       require('humanlayer.unread').view(id)
       M.render(id)

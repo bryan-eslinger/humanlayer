@@ -2,6 +2,7 @@ local M = {}
 local paths = require('humanlayer.state_paths')
 local function kind(session)
   if session == 'launches' then return 'launch' end
+  if session:match('^feedback:') then return 'feedback' end
   if session:match('^review:') then return 'review' end
   if session:match('^association:') then return 'association' end
   if session:match('^request:') then return 'request' end
@@ -10,7 +11,7 @@ local function kind(session)
 end
 local function payload(draft)
   return { text = draft.text, outcome = draft.outcome, submitted = draft.submitted, review = draft.review,
-    association = draft.association, orchestrator = draft.orchestrator, submission = draft.submission, request = draft.request, queue = draft.queue, launch = draft.launch }
+    association = draft.association, orchestrator = draft.orchestrator, submission = draft.submission, request = draft.request, queue = draft.queue, launch = draft.launch, feedback = draft.feedback }
 end
 local function signature(draft) return vim.json.encode(payload(draft)) end
 local outcomes = { pending = true, unknown = true, rejected = true, queued = true, continued = true, saved = true }
@@ -21,9 +22,14 @@ local function fields(value, allowed)
   end
 end
 local function validate(value, expected)
-  fields(value, { text = 'string', outcome = 'string', submitted = 'string', review = 'table', association = 'boolean', orchestrator = 'table', submission = 'table', request = 'table', queue = 'table', launch = 'table' })
+  fields(value, { text = 'string', outcome = 'string', submitted = 'string', review = 'table', association = 'boolean', orchestrator = 'table', submission = 'table', request = 'table', queue = 'table', launch = 'table', feedback = 'table' })
   assert(type(value.text) == 'string')
   assert(value.outcome == nil or outcomes[value.outcome])
+  if expected == 'feedback' then
+    fields(value.feedback, { taskId = 'string', sessionId = 'string', name = 'string', threadIds = 'table' })
+    assert(value.feedback.taskId and value.feedback.sessionId and value.feedback.name and type(value.feedback.threadIds) == 'table')
+    for key, id in pairs(value.feedback.threadIds) do assert(type(key) == 'number' and type(id) == 'string') end
+  else assert(value.feedback == nil) end
   if expected == 'launch' then
     fields(value.launch, { input = 'table', state = 'string', prepared = 'table' })
     assert(({ editing = true, preparing = true, prepared = true, pending = true, unknown = true, rejected = true, created = true })[value.launch.state])
@@ -52,7 +58,7 @@ local function validate(value, expected)
     assert(value.orchestrator.projectId and value.orchestrator.sessionId)
   end
   if value.submission then
-    assert(expected == 'message')
+    assert(expected == 'message' or expected == 'feedback')
     fields(value.submission, { id = 'string', mode = 'string', revision = 'string' })
     assert(value.submission.id and (value.submission.mode == 'normal' or value.submission.mode == 'interrupt'))
   end
@@ -107,7 +113,7 @@ function M.new(context, session, record)
   local draft = { context = vim.deepcopy(context), session = session, parent = record and record.id,
     draftId = record and record.draftId or paths.id(), text = record and record.text or '',
     outcome = record and record.outcome, submitted = record and record.submitted, review = record and record.review,
-    association = record and record.association, orchestrator = record and record.orchestrator, submission = record and record.submission, request = record and record.request, queue = record and record.queue, launch = record and record.launch }
+    association = record and record.association, orchestrator = record and record.orchestrator, submission = record and record.submission, request = record and record.request, queue = record and record.queue, launch = record and record.launch, feedback = record and record.feedback }
   if record and record.kind then draft.saved_signature = signature(draft) end
   return draft
 end

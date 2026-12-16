@@ -99,6 +99,12 @@ test('artifact captures, archived IDs, frozen selections, unknown saves and prep
 		artifacts,
 	)
 	try {
+		assert.deepEqual(await artifacts.resolvePath({ taskId: 'task', fileName: 'plan.md' }), {
+			taskId: 'task',
+			artifactId: 'artifact',
+		})
+		await assert.rejects(artifacts.resolvePath({ taskId: 'other', fileName: 'plan.md' }))
+		await assert.rejects(artifacts.resolvePath({ taskId: 'task', fileName: 'missing.md' }))
 		await assert.rejects(artifacts.open({ taskId: 'task', artifactId: 'missing' }), /find this artifact/)
 		await assert.rejects(
 			artifacts.open({ taskId: 'task', artifactId: 'artifact', versionId: 'latest' }),

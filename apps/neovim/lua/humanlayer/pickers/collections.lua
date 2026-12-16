@@ -44,6 +44,7 @@ function M.drafts()
   end
   for _, task in ipairs(store().tasks()) do
     collect('review:' .. task.task.id, task.task.name .. ' / Comment draft')
+    collect('feedback:' .. task.task.id, task.task.name .. ' / Feedback draft')
     for _, session in ipairs(task.sessions) do
       local label = task.task.name .. ' / ' .. session.name
       collect(session.id, label .. ' / Message draft', session.id)
@@ -72,6 +73,7 @@ function M.restore(row)
   elseif record.kind == 'launch' then require('humanlayer.launcher').restore(record)
   elseif record.kind == 'request' then require('humanlayer.request_view').open(record.request.inspected, record, vim.deepcopy(store().context))
   elseif record.kind == 'review' then require('humanlayer.comments').edit(record.review, record)
+  elseif record.kind == 'feedback' then require('humanlayer.feedback').open(record.feedback.taskId, record)
   elseif record.kind == 'queue' then
     local list = require('humanlayer.queue_view').open(row.session, not record.queue.messageId and record or nil)
     if list and record.queue.messageId then require('humanlayer.queue_message').open(list, record.queue.messageId, record) end

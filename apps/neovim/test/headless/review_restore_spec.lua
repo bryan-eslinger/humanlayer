@@ -27,5 +27,16 @@ assert(comments.entries[unknown].draft.outcome == 'unknown')
 vim.cmd('write')
 vim.cmd('HumanLayerCommentReconcile')
 assert(vim.wait(3000, function() return comments.entries[unknown].draft.outcome == 'saved' end))
+local feedback = require('humanlayer.feedback')
+local saved
+for _, record in ipairs(require('humanlayer.drafts').list(store.context, 'feedback:task')) do
+  if record.submitted and record.submitted:find('lose-delivery-response', 1, true) then saved = record end
+end
+assert(saved and saved.text == 'Newer feedback after uncertain delivery' and saved.submission.mode == 'interrupt')
+local restored = feedback.open('task', saved)
+assert(feedback.entries[restored].draft.outcome == 'unknown')
+assert(feedback.entries[restored].draft.feedback.sessionId == 'session-1')
+vim.cmd('write'); vim.cmd('write!')
+assert(feedback.entries[restored].draft.outcome == 'unknown' and feedback.entries[restored].draft.text == saved.text, 'Full editor restart preserves exact submitted and newer feedback without replay')
 bridge.shutdown()
 assert(vim.wait(3000, function() return bridge.child == nil end))

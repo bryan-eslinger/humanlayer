@@ -50,14 +50,16 @@ export function normalize(projects: Row[], tasks: Row[], sessions: Row[], accoun
 		...projects
 			.filter((row) => boolean(row.archived) === false)
 			.map((row): Entity => ({ kind: 'project', id: text(row.id), name: text(row.name) })),
-		...eligible.map(
-			(row): Entity => ({
+		...eligible.map((row): Entity => {
+			const task: Extract<Entity, { kind: 'task' }> = {
 				kind: 'task',
 				id: text(row.id),
 				name: text(row.name),
 				projectId: typeof row.project_id === 'string' ? row.project_id : null,
-			}),
-		),
+			}
+			if (typeof row.slug === 'string') task.slug = row.slug
+			return task
+		}),
 		...sessions
 			.filter((row) => boolean(row.archived) === false && taskIds.has(row.task_id))
 			.map((row): Entity => {

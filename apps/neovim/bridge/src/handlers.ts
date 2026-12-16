@@ -218,6 +218,7 @@ export function createHandlers(backend: Backend, notify: (method: string, params
 			'artifact.subscribe': (input: unknown) => requireArtifacts().subscribe(input),
 			'artifact.close': (input: unknown) => requireArtifacts().close(input),
 			'artifact.open': (input: unknown) => requireArtifacts().open(input),
+			'artifact.resolve': (input: unknown) => requireArtifacts().resolvePath(input),
 			'artifact.versions': (input: unknown) => requireArtifacts().versions(input),
 			'artifact.external': (input: unknown) => requireArtifacts().external(input),
 			'artifact.freeze': (input: unknown) => requireArtifacts().freeze(input),
@@ -233,6 +234,7 @@ export function createHandlers(backend: Backend, notify: (method: string, params
 			'review.resolve': (input: unknown) => requireReviews().resolve(input),
 			'review.prepareDelivery': (input: unknown) => requireReviews().prepareDelivery(input),
 			'review.sendPrepared': (input: unknown) => requireReviews().sendPrepared(input),
+			'review.sendFeedback': (input: unknown) => requireReviews().sendFeedback(input),
 			'diff.open': (input: unknown) => requireDiffs().open(input),
 			'diff.display': (input: unknown) => requireDiffs().display(input),
 			'diff.closeView': (input: unknown) => requireDiffs().closeView(input),
@@ -250,6 +252,7 @@ export function createHandlers(backend: Backend, notify: (method: string, params
 			'tasks.archived': () => requireTasks().archived(),
 			'tasks.rename': (input: unknown) => requireTasks().rename(input),
 			'tasks.archive': (input: unknown) => requireTasks().archive(input),
+			'tasks.archiveImpact': (input: unknown) => requireTasks().archiveImpact(input),
 			'session.interrupt': (input: unknown) => requireTasks().interrupt(input),
 			'request.inspect': (input: unknown) => {
 				requireReady()

@@ -32,7 +32,7 @@ export interface Identity {
 export type Entity =
 	| Host
 	| { kind: 'project'; id: string; name: string }
-	| { kind: 'task'; id: string; name: string; projectId: string | null }
+	| { kind: 'task'; id: string; name: string; projectId: string | null; slug?: string }
 	| {
 			kind: 'session'
 			id: string

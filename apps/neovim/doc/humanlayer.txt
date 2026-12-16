@@ -107,10 +107,7 @@ Launch-buffer :write / :HumanLayerCreate saves the exact submission and stable I
 
 :HumanLayer workflow shows current phase and suggested next step. Select explicitly to reuse a newer unarchived sibling or choose settings for a matching skill prompt. Keep command/task reference on its first line; add instructions below it. Directory-backed next sessions use their source host/absolute directory; project-backed sessions require workspace identity and the v2 launch route. Missing placement blocks launch. Distinct RPI, outline-only, PRD/TDD, and freeform sequences remain; prose interviews are ordinary conversation. Reading/navigation never advances workflow or changes configured automatic progression. Sibling lookup is not atomic cross-client deduplication; reconcile unknown saved IDs rather than launching a replacement.
 
-Tree/transcript m / :HumanLayerTaskActions offers eligible rename, archive,
-or interruption. Archive explicitly chooses task-only or all-session cascade,
-can interrupt sessions, and deletes backend diff streams. Unarchive does not
-restore those streams. Retained reviews become historical, never remote files.
+Tree/transcript :HumanLayerTaskName opens the task name directly. i / R edits; :w saves; Esc discards and restores the original name in this view only. Ctrl-O :w saves from insert/replace mode; Ctrl-C returns to normal without discarding. Other buffers retain ordinary Esc behavior. m / :HumanLayerTaskActions also offers management actions. Archive reads affected sessions and previews two Telescope choices: task only leaves sessions running; stop and archive interrupts active sessions and archives all sessions, including those started after inspection. Both delete remote diff streams and fail pending selected delivery through the existing transactional operation. Retained captures become historical. :HumanLayer archived restores task visibility only, never execution or deleted streams. Unknown actions are not replayed.
 
 PROMPTS AND RECOVERY                                   *humanlayer-drafts*
 
@@ -149,10 +146,7 @@ local review copies, NOT remote file editing. Binary/omitted/legacy/missing
 bodies have explicit unavailable states, not fabricated empty comparisons.
 Per-file captures are not an atomic whole-task revision.
 
-Clean updates use :checktime without changing 'autoread' or forcing edit!.
-Declined reloads retain their old anchors. Modified/modifiable buffers defer
-replacement. Preserve local edits separately, restore nomodifiable on both
-sides, then :HumanLayerDiffRefresh. Wiping both sides releases body interests.
+Incoming captures do not replace loaded code. The window bar announces a newer capture; :HumanLayerDiffRefresh explicitly installs it with :checktime, without changing 'autoread' or forcing edit!. Declined reloads retain their old anchors. Modified/modifiable buffers defer replacement. Preserve local edits separately, restore nomodifiable on both sides, then refresh. Wiping both sides releases body interests.
 
 Normal c, visual c, or :3,6HumanLayerComment freezes loaded side/range/context
 before editing. :HumanLayerCommentContext reopens retained code/text. In the
@@ -164,12 +158,9 @@ comment editor, :write publishes one shared open thread, never an instruction.
 :HumanLayerThreadResolve, or :HumanLayerThreadReopen. Replies publish with write.
 Resolve only after verification; sending is not resolution.
 
-:HumanLayerReviewSend prepares exact feedback, IDs, and the last-active eligible
-recipient. :HumanLayerReviewConfirm in that read-only preview sends once,
-normally queueing while busy; close to cancel. Later activity does not change
-its text or recipient. Eligibility loss expires it rather than switching.
-Restarts expire preparations. Inspect conversation/queue after unknown delivery
-before explicitly preparing another batch; open threads can be included again.
+:HumanLayerReviewSend collects open threads into a separate editable feedback buffer. Its window bar names the fixed recipient: :w sends normally, queueing while busy; :w! interrupts and sends now. :HumanLayerFeedbackContext shows collected thread IDs. Later activity never changes text or recipient; eligibility loss rejects without switching. Sending never resolves threads. Only acceptance clears the unchanged submitted version; newer edits survive. :HumanLayerReviewConfirm remains a normal-write alias. Feedback autosaves separately from message/comment drafts, including exact submissions, recipient, thread IDs, and newer edits. :HumanLayerFeedbackDrafts or :HumanLayer drafts restores concurrent heads without sending. Pending restores become unknown; duplicate in-flight and unknown writes stay blocked across restart. Inspect history and queue before collecting another batch; open threads can be included again. Local identities do not make feedback sends backend-idempotent.
+
+Transcript/artifact/diff gf opens task-scoped artifacts, not files in unrelated cwd. Supported artifact forms: .humanlayer/tasks/<this-task-slug>/name.md, artifacts/name.md, or bare Markdown filenames. Explicit other-task paths are rejected. Repository paths require your explicit setup workspaceRoots = { ['<task-id>'] = '/absolute/local/task/workspace' }; this is your assertion of task identity, not host-path discovery. Resolved files and symlinks must stay within that root; absent mappings report remote inaccessibility instead of guessing. Use ./README.md for repository Markdown and path:line for a line. gx opens HTTP(S) links through externalOpener as one argv element, rejecting credentials and other schemes. Visual artifacts retain explicit external confirmation. Use existing GitHub CLI/terminal tools or agent instructions for PR creation, reviews, checks, and merge.
 
 Artifacts metadata loads on expansion. Text opens as captured source; comments
 use quoted context, NOT invented web block/line fingerprints. Duplicate/missing

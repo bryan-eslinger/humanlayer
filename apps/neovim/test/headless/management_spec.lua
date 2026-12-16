@@ -35,6 +35,7 @@ package.loaded['humanlayer.bridge'] = {
       prompt = params.prompt, firstPrompt = params.prompt, placement = { repository = params.repositoryIdentity } })
     elseif method == 'tasks.create' then create_callback = callback
     elseif method == 'tasks.reconcile' then callback(nil, { outcome = 'created', taskId = 'new-task', sessionId = 'new-session' })
+    elseif method == 'tasks.archiveImpact' then callback(nil, { sessions = { { id = 's1', name = 'Worker', status = 'running' } } })
     elseif method == 'tasks.archive' or method == 'tasks.rename' or method == 'session.interrupt' then callback(nil, { outcome = 'applied' })
     elseif method == 'tasks.archived' then callback(nil, { { id = 'archived', name = 'Archived task' } })
     else callback(nil, { subscriptionId = method, generation = method }) end
@@ -94,11 +95,16 @@ assert(vim.api.nvim_buf_get_name(0) == 'humanlayer://session/new-session')
 assert(vim.api.nvim_buf_get_lines(entry.buffer, 0, -1, false)[1] == 'Newer draft')
 selections = { 'Archive task only' }
 actions.archive('t1', true)
+pick('Archive task only')
 assert(calls[#calls].params.cascadeToSessions == false and calls[#calls].params.confirmed)
 assert(store.diff_unavailable.t1:find('historical'))
+actions.archive('t1', true)
+pick('Stop and archive task and all sessions')
+assert(calls[#calls].method == 'tasks.archive' and calls[#calls].params.cascadeToSessions == true and calls[#calls].params.archived == true)
 selections = { 'Unarchive task and all sessions' }
 actions.archive('t1', false)
-assert(calls[#calls].params.cascadeToSessions == true and calls[#calls].params.archived == false)
+pick('Unarchive task')
+assert(calls[#calls].params.cascadeToSessions == false and calls[#calls].params.archived == false)
 assert(store.diff_unavailable.t1, 'Unarchive cannot restore deleted streams or revalidate old caches')
 tree.expanded['project:p1'], tree.expanded['task:t1'], tree.expanded['task:t1:Changes'] = true, true, true
 local historical = false
@@ -107,6 +113,10 @@ assert(historical, 'Retained change data must not be presented as a current remo
 selections = { 'Rename task' }; inputs = { 'Renamed from buffer' }
 require('humanlayer.conversation').open('s1')
 vim.cmd('HumanLayerTaskActions')
+local namebuf = vim.api.nvim_get_current_buf()
+assert(vim.api.nvim_buf_get_name(namebuf):find('humanlayer://task%-name/'))
+vim.api.nvim_buf_set_lines(namebuf, 0, -1, false, { 'Renamed from buffer' })
+vim.cmd('write')
 assert(calls[#calls].method == 'tasks.rename' and calls[#calls].params.name == 'Renamed from buffer')
 selections = { 'Interrupt session', 'Interrupt session' }
 actions.choose('t1', 's1')
@@ -114,7 +124,8 @@ assert(calls[#calls].method == 'session.interrupt' and calls[#calls].params.sess
 assert(calls[#calls].params.text == nil, 'Interruption does not send a prompt')
 selections = { 'Cancel' }; count = #calls
 actions.archive('t1', true)
-assert(#calls == count)
+pick('Cancel')
+assert(#calls == count + 1, 'Cancellation only inspects affected sessions')
 local cancelled = launcher.edit(entry.input)
 vim.api.nvim_buf_set_lines(cancelled.buffer, 0, -1, false, { 'Cancelled prompt' })
 count = #calls
@@ -152,7 +163,7 @@ package.loaded['humanlayer.bridge'].request = function(method, params, callback)
   callback({ code = -32000 })
 end
 actions.run('tasks.archive', { taskId = 'unknown-archive', archived = true, cascadeToSessions = true, confirmed = true })
-assert(actions.uncertain['tasks.archive:unknown-archive'] and store.diff_unavailable['unknown-archive'])
+assert(actions.uncertain[require('humanlayer.state_paths').scope(store.context) .. ':tasks.archive:unknown-archive'] and store.diff_unavailable['unknown-archive'])
 count = #calls
 actions.run('tasks.archive', { taskId = 'unknown-archive', archived = true, cascadeToSessions = true, confirmed = true })
 assert(#calls == count, 'Unknown management mutations do not replay')

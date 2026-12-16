@@ -25,6 +25,13 @@ test('rename/archive/unarchive require ownership and explicit session cascade, i
 		{ id: 'other', name: 'Other', owner: 'other', archived: true },
 	]
 	const service = createTasks(source, () => 'user')
+	source.managementSessions = async () => [
+		{ id: 'active', taskId: 'task', creator: 'user', status: 'running', archived: false, name: 'Active' },
+	]
+	assert.deepEqual((await service.archiveImpact({ taskId: 'task' })).sessions, [
+		{ id: 'active', name: 'Active', status: 'running', archived: false },
+	])
+	await assert.rejects(createTasks(source, () => 'another').archiveImpact({ taskId: 'task' }))
 	assert.equal((await service.rename({ taskId: 'task', name: 'Renamed' })).outcome, 'applied')
 	for (const archived of [true, false])
 		for (const cascadeToSessions of [true, false]) {

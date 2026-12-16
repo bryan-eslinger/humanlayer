@@ -114,6 +114,20 @@ export function createArtifacts(
 		return capture
 	}
 	return {
+		async resolvePath(input: unknown) {
+			const params = object(input),
+				taskId = text(params.taskId),
+				fileName = text(params.fileName)
+			const matches = (await source.list(taskId)).filter(
+				(row) => row.taskId === taskId && row.fileName === fileName,
+			)
+			if (matches.length !== 1)
+				throw new ProtocolError(
+					-32004,
+					'Could not find a unique artifact in this task. Open the artifact picker.',
+				)
+			return { taskId, artifactId: matches[0].id }
+		},
 		async open(input: unknown) {
 			const params = object(input),
 				artifact = await descriptor(params)

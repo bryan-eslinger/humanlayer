@@ -37,6 +37,7 @@ export interface TaskSource {
 	task(id: string): Promise<TaskRecord | undefined>
 	session(id: string): Promise<SessionRecord | undefined>
 	archived(): Promise<TaskRecord[]>
+	managementSessions?(taskId: string): Promise<(SessionRecord & { name: string })[]>
 	rename(input: { taskId: string; name: string }): Promise<{ success: boolean }>
 	archive(input: { taskId: string; archived: boolean; cascadeToSessions: boolean }): Promise<{ success: boolean }>
 	interrupt(input: { sessionId: string }): Promise<{ success: boolean }>
@@ -112,6 +113,18 @@ export function createTasks(source: TaskSource, account: () => string) {
 		}
 	}
 	return {
+		async archiveImpact(input: unknown) {
+			const expected = generation
+			const task = await owned(text(object(input).taskId))
+			if (!source.managementSessions)
+				throw new ProtocolError(-32004, 'Could not inspect affected sessions. Install matching bridge files.')
+			const sessions = (await source.managementSessions(task.id)).filter((row) => row.taskId === task.id)
+			checkGeneration(expected)
+			return {
+				taskId: task.id,
+				sessions: sessions.map(({ id, name, status, archived }) => ({ id, name, status, archived })),
+			}
+		},
 		async options(input: unknown) {
 			const params = object(input),
 				hostId = text(params.hostId)
