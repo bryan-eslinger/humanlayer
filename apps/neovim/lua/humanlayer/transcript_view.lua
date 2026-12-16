@@ -1,4 +1,4 @@
-local M = { projections = {} }
+local M = { projections = {}, saved = {} }
 local transcript = require('humanlayer.transcript')
 local foldexpr = "v:lua.require'humanlayer.transcript_view'.foldexpr()"
 function M.foldexpr()
@@ -30,6 +30,41 @@ local function position(p, old, a)
     end
   end
   return { math.min(a.row or 1, #p.lines), a.col or 0 }
+end
+function M.save(win)
+  local buffer = vim.api.nvim_win_get_buf(win)
+  local p = M.projections[buffer]
+  if not p then return end
+  vim.api.nvim_win_call(win, function()
+    local view, folds = vim.fn.winsaveview(), {}
+    for _, fold in ipairs(p.folds) do
+      folds[fold.id] = vim.fn.foldclosed(fold.first) == fold.first
+      if folds[fold.id] then vim.api.nvim_win_set_cursor(win, { fold.first, 0 }); vim.cmd('silent! normal! zo') end
+    end
+    for i = #p.folds, 1, -1 do
+      if folds[p.folds[i].id] then vim.api.nvim_win_set_cursor(win, { p.folds[i].first, 0 }); vim.cmd('silent! normal! zc') end
+    end
+    vim.fn.winrestview(view)
+    M.saved[buffer] = M.saved[buffer] or {}
+    M.saved[buffer][win] = { view = view, folds = folds, cursor = anchor(p, view.lnum, view.col), top = anchor(p, view.topline, 0), projection = p }
+  end)
+end
+function M.restore(win, buffer)
+  local saved = M.saved[buffer] and M.saved[buffer][win]
+  local p = M.projections[buffer]
+  if not saved or not p then return end
+  vim.api.nvim_win_call(win, function()
+    vim.wo.foldmethod, vim.wo.foldexpr, vim.wo.foldtext = 'expr', foldexpr, 'getline(v:foldstart)'
+    vim.cmd('silent! normal! zx'); vim.cmd('silent! normal! zR')
+    for i = #p.folds, 1, -1 do
+      local fold = p.folds[i]
+      if saved.folds[fold.id] ~= false then vim.api.nvim_win_set_cursor(win, { fold.first, 0 }); vim.cmd('silent! normal! zc') end
+    end
+    local cursor, top = position(p, saved.projection, saved.cursor), position(p, saved.projection, saved.top)
+    local view = vim.deepcopy(saved.view)
+    view.lnum, view.col, view.topline = cursor[1], cursor[2], top[1]
+    vim.fn.winrestview(view)
+  end)
 end
 function M.apply(buffer, p)
   local old = M.projections[buffer]

@@ -92,23 +92,26 @@ function M.subscribe_diff(id)
     M.subscribe_diff(id)
   end)
 end
-function M.acquire_diff(id)
+function M.acquire_diff(id, owner)
   local entry = M.diffs[id] or { views = {}, open = {} }
-  entry.tree = true
+  if owner then entry.owners = entry.owners or {}; entry.owners[owner] = true else entry.tree = true end
   M.diffs[id] = entry
   require('humanlayer.subscriptions').acquire('diff:' .. id)
   M.subscribe_diff(id)
 end
 local function release_diff(id)
   local entry = M.diffs[id]
-  if not entry or entry.tree or next(entry.views) then return end
+  if not entry or entry.tree or next(entry.views) or next(entry.owners or {}) then return end
   M.diffs[id] = nil
   if M.ready then require('humanlayer.bridge').request('diff.close', { taskId = id }, function() end) end
   require('humanlayer.store').diffs[id] = nil
   M.release('diff:' .. id)
 end
-function M.release_diff(id)
-  if M.diffs[id] then M.diffs[id].tree = false; release_diff(id) end
+function M.release_diff(id, owner)
+  if M.diffs[id] then
+    if owner then (M.diffs[id].owners or {})[owner] = nil else M.diffs[id].tree = false end
+    release_diff(id)
+  end
 end
 function M.acquire_diff_view(id, viewId)
   local entry = M.diffs[id] or { views = {}, open = {} }

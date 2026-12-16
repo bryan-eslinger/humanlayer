@@ -8,7 +8,8 @@ function M.setup(options)
     end
   end
 end
-for _, action in ipairs({ 'open', 'toggle', 'tasks', 'needs_you', 'hosts', 'create', 'archived', 'review', 'orchestrator', 'restart' }) do
+function M.status() return require('humanlayer.needs_you').status() end
+for _, action in ipairs({ 'open', 'tree', 'toggle', 'tasks', 'projects', 'sessions', 'artifacts', 'changes', 'requests', 'queues', 'threads', 'drafts', 'actions', 'task_actions', 'queue', 'needs_you', 'hosts', 'create', 'archived', 'review', 'orchestrator', 'restart' }) do
   M[action] = function() require('humanlayer.commands').run(action) end
 end
 return M

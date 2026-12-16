@@ -156,6 +156,16 @@ local function create(id, context, record)
   if draft.submitted then vim.notify('This draft has an unconfirmed send. Check the conversation and queued messages before sending again.', vim.log.levels.WARN) end
   return buffer
 end
+function M.restore(id, record)
+  local context = require('humanlayer.store').context
+  for buffer, entry in pairs(M.entries) do
+    if entry.id == id and entry.draft.parent == record.id and vim.deep_equal(context, entry.draft.context) then
+      require('humanlayer.views').composer(require('humanlayer.conversation').open(id, false), buffer)
+      return buffer
+    end
+  end
+  return create(id, context, record)
+end
 function M.open(id, opened)
   local function finish(buffer) if buffer and opened then opened(buffer) end; return buffer end
   local context = require('humanlayer.store').context

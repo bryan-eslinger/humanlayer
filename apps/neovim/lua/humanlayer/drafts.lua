@@ -64,9 +64,9 @@ end
 local function warn()
   vim.notify('Could not read a saved draft. Its file is preserved; inspect your HumanLayer state directory.', vim.log.levels.WARN)
 end
-function M.list(context, session)
+function M.list(context, session, quiet)
   local root = paths.drafts(context, session)
-  local records, parents = {}, {}
+  local records, parents, issues = {}, {}, {}
   for name, kind in vim.fs.dir(root) do
     if kind == 'file' and name:match('^[a-f0-9]+%.json$') then
       local ok, record = pcall(function()
@@ -75,7 +75,10 @@ function M.list(context, session)
         local value = vim.json.decode(table.concat(vim.fn.readfile(path, 'b'), '\n'))
         return decode(value, name, session)
       end)
-      if ok then records[record.id] = record else warn() end
+      if ok then records[record.id] = record else
+        issues[#issues + 1] = { path = root .. '/' .. name, name = name }
+        if not quiet then warn() end
+      end
     end
   end
   for _, record in pairs(records) do if record.parent and records[record.parent] then parents[record.parent] = true end end
@@ -84,7 +87,8 @@ function M.list(context, session)
     if not parents[id] and (record.text ~= '' or record.queue or record.request or record.association or record.submitted or (record.review and record.outcome ~= 'saved')) then table.insert(heads, record) end
   end
   table.sort(heads, function(a, b) if a.time ~= b.time then return a.time > b.time end return a.id > b.id end)
-  return heads
+  table.sort(issues, function(a, b) return a.path < b.path end)
+  return heads, issues
 end
 function M.new(context, session, record)
   local draft = { context = vim.deepcopy(context), session = session, parent = record and record.id,

@@ -45,9 +45,20 @@ save editor work, fully quit Neovim, and relaunch your normal configuration.
 
 NAVIGATION AND ACTIONS                                 *humanlayer-commands*
 
-:HumanLayer open          Project-grouped persistent tree
+:HumanLayer open          Telescope task destinations (also the default action)
+:HumanLayer tree          Project-grouped persistent tree, explicitly opened
 :HumanLayer toggle        Hide/show the tree
-:HumanLayer tasks         Telescope task spotlight
+:HumanLayer tasks         Find tasks; open a session or choose its sessions
+:HumanLayer projects      Find projects, then their tasks
+:HumanLayer sessions      Find sessions and open directly
+:HumanLayer artifacts     Choose task, then find artifact destinations
+:HumanLayer changes       Choose task, then find captured changed files
+:HumanLayer requests      Inspect a pending request directly
+:HumanLayer queues        Open a session's native queue list
+:HumanLayer threads       Choose task, then open a specific review thread
+:HumanLayer drafts        Recover local revision heads for visible tasks/sessions
+:HumanLayer actions       Telescope navigation and contextual action paths
+:HumanLayer task_actions  Telescope actions for current session or chosen task
 :HumanLayer hosts         Telescope host spotlight and placement summaries
 :HumanLayer needs_you     Unread, pending approvals, and failed/stalled sessions
 :HumanLayer create        Choose a host, then use its create action
@@ -57,6 +68,12 @@ NAVIGATION AND ACTIONS                                 *humanlayer-commands*
 :HumanLayer restart       Stop the old bridge, start one new child, restore reads
 
 Public Lua actions use these same names: require('humanlayer').tasks(), etc.
+Telescope uses normal fuzzy filtering and destination previews, not content search. Session Enter reuses the associated HumanLayer area; unrelated editor windows remain unchanged. Ctrl-X / Ctrl-V / Ctrl-T deliberately open sessions in horizontal/vertical splits or tabs. Switching sessions retains drafts, source mode, reading anchors, and native fold choices. Artifact/changed-file previews use task-scoped metadata only; content loads on explicit selection through existing capture views. No picker selection or preview launches a workflow or sends a message.
+
+Needs you is a Telescope picker with separate unread, request, and failed/stalled entries. Requests open their inspected response view; the other entries open the originating session. Reading clears unread only. The tree/transcript show a passive total counting all these categories. Optional statusline integration: require('humanlayer').status(), which never starts networking. Arrival never produces a popup, sound, or focus change.
+
+The drafts picker exposes concurrent heads and unconfirmed submissions without replay. Unknown-version/corrupt records appear as preserved-file diagnostics and cannot be submitted or rewritten. Its scope is the current overview's tasks/sessions; old hashed directories do not reveal removed identities. Reconnect/unarchive for overview visibility, use task/session-specific recovery commands, or inspect private storage for other historical records. It is not a global draft index across accounts or removed tasks.
+
 Enter expands tree groups or opens their session/artifact/diff/project action.
 Tasks have sibling Sessions, Artifacts, and Changes. Worker tasks use this same
 overview, not a second orchestrator-specific task list. Only current-tab transcript, composer, or request windows retain a shared conversation follower. Hidden/inactive-tab buffers retain cached state; reopening refreshes saved history. Overview attention stays independent.

@@ -62,6 +62,7 @@ local function run()
     dofile(assert(vim.env.HUMANLAYER_TEST_SPEC) .. '/artifacts_spec.lua')
     dofile(assert(vim.env.HUMANLAYER_TEST_SPEC) .. '/associations_spec.lua')
     dofile(assert(vim.env.HUMANLAYER_TEST_SPEC) .. '/conversation_stream_spec.lua')
+    dofile(assert(vim.env.HUMANLAYER_TEST_SPEC) .. '/navigation_spec.lua')
   end
 end
 local ok, err = xpcall(run, debug.traceback)

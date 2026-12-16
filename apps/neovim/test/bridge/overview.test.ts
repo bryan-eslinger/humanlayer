@@ -12,6 +12,43 @@ const fixture = JSON.parse(
 	await readFile(new URL('../fixtures/protocol/overview.json', import.meta.url), 'utf8'),
 ) as OverviewEvent & { entities: Entity[] }
 
+test('destination metadata retains status, activity, and ordering without leaking event bodies or launch state', () => {
+	const entities = normalize(
+		[{ id: 'p', name: 'Project', archived: false }],
+		[{ id: 't', name: 'Task', archived: false, resource_owner_user_id: 'user', project_id: 'p' }],
+		[
+			{
+				id: 's',
+				task_id: 't',
+				host_id: 'h',
+				title: 'Session',
+				archived: false,
+				status: 'lost',
+				summary: 'Inspecting navigation',
+				last_activity_at: '1234',
+				content: 'Private event body',
+				tool_input: { token: 'not-navigation-metadata' },
+			},
+		],
+		'user',
+	)
+	assert.deepEqual(
+		entities.find((entity) => entity.kind === 'session'),
+		{
+			kind: 'session',
+			id: 's',
+			taskId: 't',
+			hostId: 'h',
+			name: 'Session',
+			status: 'Stalled',
+			activity: 'Inspecting navigation',
+			lastActivityAt: 1234,
+		},
+	)
+	assert(!JSON.stringify(entities).includes('Private event body'))
+	assert(!JSON.stringify(entities).includes('not-navigation-metadata'))
+})
+
 test('normalization keeps all eligible tasks, multiple sessions, fallback projects, and labels', () => {
 	const tasks = Array.from({ length: 8 }, (_, i) => ({
 		id: `t${i}`,

@@ -43,14 +43,14 @@ function M.archive(taskId, archived)
     if choice == choices[2] or choice == choices[3] then M.run('tasks.archive', { taskId = taskId, archived = archived, cascadeToSessions = choice == choices[3], confirmed = true }) end
   end)
 end
-function M.choose(taskId, sessionId)
+function M.choose(taskId, sessionId, telescope)
   local store = require('humanlayer.store')
   if store.stale then notify('Connect and refresh the task list before managing tasks'); return end
   local context = vim.deepcopy(store.context)
   local options = {}
   if taskId then options = { 'Rename task', 'Archive task' } end
   if sessionId then table.insert(options, 'Interrupt session') end
-  vim.ui.select(options, { prompt = 'Manage selected task or session' }, function(choice)
+  local function selected(choice)
     if not vim.deep_equal(context, store.context) then return end
     if choice == 'Rename task' then
       vim.ui.input({ prompt = 'Task name: ', default = (store.entities['task:' .. taskId] or {}).name }, function(name)
@@ -62,7 +62,17 @@ function M.choose(taskId, sessionId)
         if answer == 'Interrupt session' and vim.deep_equal(context, store.context) then M.run('session.interrupt', { sessionId = sessionId, confirmed = true }) end
       end)
     end
-  end)
+  end
+  if telescope then
+    local common = require('humanlayer.pickers.common')
+    common.open({ title = 'Manage selected task or session', entries = function()
+      local rows = {}
+      if taskId and not store.entities['task:' .. taskId] then return rows end
+      if sessionId and not store.entities['session:' .. sessionId] then return rows end
+      for _, option in ipairs(options) do rows[#rows + 1] = common.entry(option, option) end
+      return rows
+    end, select = function(row) selected(row.value) end })
+  else vim.ui.select(options, { prompt = 'Manage selected task or session' }, selected) end
 end
 function M.archived()
   local store = require('humanlayer.store')

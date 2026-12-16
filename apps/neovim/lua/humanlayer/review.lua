@@ -46,6 +46,7 @@ function M.bind(buf, taskId)
   require('humanlayer.subscriptions').acquire('review:' .. buf)
   M.subscribe(taskId)
   vim.api.nvim_create_autocmd('BufWipeout', { buffer = buf, once = true, callback = function()
+    vim.schedule(function()
     entry.buffers[buf] = nil
     require('humanlayer.subscriptions').release('review:' .. buf)
     if not next(entry.buffers) and M.interests[taskId] == entry then
@@ -53,6 +54,7 @@ function M.bind(buf, taskId)
       if require('humanlayer.subscriptions').ready then require('humanlayer.bridge').request('review.close', { taskId = taskId }, function() end) end
       store().reviews[taskId] = nil
     end
+    end)
   end })
   vim.api.nvim_buf_create_user_command(buf, 'HumanLayerReview', function() M.open(taskId) end, {})
   vim.api.nvim_buf_create_user_command(buf, 'HumanLayerReviewSend', function() M.prepare(taskId) end, {})
@@ -94,6 +96,14 @@ function M.resolve(taskId, thread, resolved)
   require('humanlayer.bridge').request('review.resolve', { taskId = taskId, commentId = thread.id, resolved = resolved }, function(err, result)
     if not err and result.outcome == 'saved' then M.uncertain[key] = nil else warn() end
   end)
+end
+function M.open_thread(taskId, id)
+  local buf = M.open(taskId)
+  if not buf then return end
+  for row, thread in pairs(vim.b[buf].humanlayer_thread_rows or {}) do
+    if type(thread) == 'table' and thread.id == id then vim.api.nvim_win_set_cursor(0, { row, 0 }); return buf end
+  end
+  vim.notify('This thread is no longer available. Refresh the review.', vim.log.levels.WARN)
 end
 function M.open(taskId)
   if not taskId then

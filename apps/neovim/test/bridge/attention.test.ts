@@ -12,6 +12,39 @@ const wireSessionId = '0193eeba-0000-7000-8000-000000000010'
 const wireTaskId = '0193eeba-0000-7000-8000-000000000040'
 const wireFixture = new URL('../fixtures/requests/electric.json', import.meta.url)
 
+test('failure and stalled destinations stay distinct from requests; summaries retain only inspected identity', () => {
+	const entities: Entity[] = [
+		{ kind: 'session', id: 'failed', taskId: 't1', name: 'Failed session', status: 'Failed', hostId: 'h1' },
+		{ kind: 'session', id: 'stalled', taskId: 't1', name: 'Stalled session', status: 'Stalled', hostId: 'h1' },
+	]
+	assert.deepEqual(projectRequests([], entities), [], 'Failure/stall attention must not invent an approval')
+	const requests = projectRequests(
+		[
+			{ id: 'a', session_id: 'failed', status: 'pending', tool_name: 'Read', tool_input: { path: 'first' } },
+			{
+				id: 'b',
+				session_id: 'stalled',
+				status: 'pending',
+				tool_name: 'ExitPlanMode',
+				tool_input: { plan: 'second' },
+			},
+		],
+		entities,
+	)
+	assert.deepEqual(
+		requestEntities(requests).map((request) => {
+			assert.equal(request.kind, 'request')
+			if (request.kind !== 'request') throw new Error('Expected a request summary')
+			return [request.id, request.sessionId, request.taskId]
+		}),
+		[
+			['a', 'failed', 't1'],
+			['b', 'stalled', 't1'],
+		],
+	)
+	assert(requestEntities(requests).every((request) => !('details' in request) && !('questions' in request)))
+})
+
 test('Electric JSONB inputs decode once while malformed and scalar inputs remain inspectable', async () => {
 	const messages = JSON.parse(await readFile(wireFixture, 'utf8'))
 	const entities: Entity[] = [{ ...sessions[0]!, id: wireSessionId }]

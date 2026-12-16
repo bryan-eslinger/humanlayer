@@ -50,6 +50,8 @@ local picker = require('telescope.actions.state').get_current_picker(vim.api.nvi
 assert(picker and #require('humanlayer.pickers.hosts').entries() == 1)
 require('telescope.actions').close(picker.prompt_bufnr)
 assert(not require('humanlayer.subscriptions').interests['host-picker'])
+vim.wait(20, function() return false end)
+for key in pairs(require('humanlayer.subscriptions').interests) do assert(not key:match('^picker:'), 'Closed host picker releases its metadata interest') end
 local old_select, old_input = vim.ui.select, vim.ui.input
 local selections = { 'First project', 'github.com/example/repo', 'Freeform', 'Claude Code', 'Manual' }
 vim.ui.select = function(items, _, callback)

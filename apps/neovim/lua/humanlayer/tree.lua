@@ -3,7 +3,7 @@ local function clean(value) return value:gsub('[%c]', ' ') end
 function M.project()
   local rows, groups = {}, {}
   local function row(key, label, kind, id, file) table.insert(rows, { key = key, label = clean(label), kind = kind, id = id, file = file }) end
-  row('needs-you', 'Needs you', 'attention')
+  row('needs-you', require('humanlayer.needs_you').status(), 'attention')
   for _, entity in pairs(require('humanlayer.store').entities) do
     if entity.kind == 'project' then groups['project:' .. entity.id] = { name = entity.name, tasks = {} } end
   end

@@ -26,6 +26,7 @@ function M.render(id)
     if event.state == 'partial' then header[3] = header[3] .. ' | Incomplete output retained'; break end
   end
   for _, request in ipairs(store.attention(id)) do header[#header + 1] = 'Needs you: ' .. request.name:gsub('[%c]', ' ') end
+  header[2] = header[2] .. ' | ' .. require('humanlayer.needs_you').status()
   local n = #header
   for i = #header, 1, -1 do table.insert(p.lines, 1, header[i]) end
   local rows = {}
@@ -91,9 +92,6 @@ function M.open(id, display)
   end
   M.render(id)
   if display == false then return buffer end
-  require('humanlayer.views').content(buffer)
-  require('humanlayer.subscriptions').reconcile_sessions()
-  require('humanlayer.unread').view(id)
-  return buffer
+  return require('humanlayer.views').session(id)
 end
 return M
