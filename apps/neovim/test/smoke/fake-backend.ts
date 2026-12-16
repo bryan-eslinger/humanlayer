@@ -61,7 +61,10 @@ const identity = {
 }
 const queueFile = join(state, 'queue.json')
 const queueState: QueueSnapshot & {
-	operations: Record<string, { changes: 'committed'; delivery: { state: 'none' } }>
+	operations: Record<
+		string,
+		{ changes: 'committed'; delivery: { state: 'none' | 'pending' | 'failed'; reason?: string } }
+	>
 } = existsSync(queueFile)
 	? JSON.parse(readFileSync(queueFile, 'utf8'))
 	: {
@@ -428,7 +431,10 @@ const registry = createHandlers(
 					queueState.messages.sort(
 						(a, b) => input.order!.desiredIds.indexOf(a.id) - input.order!.desiredIds.indexOf(b.id),
 					)
-				const result = { changes: 'committed' as const, delivery: { state: 'none' as const } }
+				const result = {
+					changes: 'committed' as const,
+					delivery: { state: input.delivery.type === 'interrupt' ? ('pending' as const) : ('none' as const) },
+				}
 				queueState.operations[input.operationId] = result
 				writeFileSync(queueFile, JSON.stringify(queueState))
 				if (
@@ -439,6 +445,14 @@ const registry = createHandlers(
 			},
 			operation: async (input) => {
 				record(`queue-lookup:${input.operationId}`)
+				const operation = queueState.operations[input.operationId]
+				if (operation?.delivery.state === 'pending') {
+					operation.delivery = {
+						state: 'failed',
+						reason: 'The session stopped before delivery. Your queue changes remain saved.',
+					}
+					writeFileSync(queueFile, JSON.stringify(queueState))
+				}
 				return { result: queueState.operations[input.operationId] ?? null }
 			},
 		},

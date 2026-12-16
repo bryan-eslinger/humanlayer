@@ -32,7 +32,10 @@ export const QueueWriteInputSchema = z.object({
 	order: z
 		.object({ expectedIds: z.array(z.uuidv7()).max(10000), desiredIds: z.array(z.uuidv7()).max(10000) })
 		.optional(),
-	delivery: z.object({ type: z.literal('normal') }),
+	delivery: z.discriminatedUnion('type', [
+		z.object({ type: z.literal('normal') }),
+		z.object({ type: z.literal('interrupt'), selectedId: z.uuidv7(), expected: z.string().optional() }),
+	]),
 })
 export const QueueWriteResultSchema = z.discriminatedUnion('kind', [
 	z.object({ kind: z.literal('accepted'), result: QueueOperationResultSchema }),

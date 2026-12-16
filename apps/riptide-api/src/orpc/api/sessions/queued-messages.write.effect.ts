@@ -2,8 +2,7 @@ import {
 	applyWrite,
 	lockQueueSession,
 	lookupQueueOperation,
-	pendingSnapshot,
-	readPendingQueue,
+	queueSnapshot,
 } from '@humanlayer/db/server/queue-operations'
 import { Clock, Effect } from 'effect'
 
@@ -67,7 +66,7 @@ export const readQueueProcedure = effectOrpcBaseOrganizationRequired.sessions.qu
 					write: false,
 				}
 				yield* authorizeQueue(tx, scope)
-				return { messages: pendingSnapshot(yield* tx.run(() => readPendingQueue(tx.client, scope))) }
+				return { messages: yield* tx.run(() => queueSnapshot(tx.client, scope)) }
 			}),
 		)
 		.pipe(

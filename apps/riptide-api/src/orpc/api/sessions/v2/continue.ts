@@ -1,4 +1,4 @@
-import { enqueue, drain } from '@humanlayer/db/server/queue-operations'
+import { enqueue, drain, pendingSelectedOperation } from '@humanlayer/db/server/queue-operations'
 import { conversationEvents } from '@humanlayer/db/tables/conversation-events'
 import { queuedMessages } from '@humanlayer/db/tables/queued-messages'
 import { sessions } from '@humanlayer/db/tables/sessions'
@@ -72,6 +72,11 @@ export const continueSessionV2Procedure = effectOrpcBaseOrganizationRequired.ses
 						)
 						return { kind: 'rejected' as const, reason: 'forbidden' as const }
 					}
+					const selected = yield* tx.run(() =>
+						pendingSelectedOperation(tx.client, { sessionId, organizationId }),
+					)
+					if (selected && intent === 'interrupt_and_send')
+						return { kind: 'rejected' as const, reason: 'forbidden' as const }
 					const authorDisplayName = multiplayerPromptingActive ? yield* resolveUserDisplayName(userId) : null
 
 					// Active session with interrupt-and-send: insert a flagged queue row

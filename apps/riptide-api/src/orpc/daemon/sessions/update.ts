@@ -1,6 +1,8 @@
 import { extractNextStepEffect } from '@humanlayer/ai/extract-next-step/effect'
-import { drain } from '@humanlayer/db/server/queue-operations'
+import { drain, failSelectedDelivery } from '@humanlayer/db/server/queue-operations'
 import { conversationEvents } from '@humanlayer/db/tables/conversation-events'
+import { onlineHosts } from '@humanlayer/db/tables/online-hosts'
+import { queueOperations } from '@humanlayer/db/tables/queue-operations'
 import { queuedMessages } from '@humanlayer/db/tables/queued-messages'
 import { sessions } from '@humanlayer/db/tables/sessions'
 import { tasks } from '@humanlayer/db/tables/tasks'
@@ -66,6 +68,8 @@ export const updateSessionProcedure = daemonBase.sessions.update
 						model_usage: sessions.model_usage,
 						applied_usage_report_keys: sessions.applied_usage_report_keys,
 						status: sessions.status,
+						archived: sessions.archived,
+						prompt: sessions.prompt,
 					})
 					.from(sessions)
 					.where(and(eq(sessions.id, input.sessionId), eq(sessions.organization_id, organizationId)))
@@ -179,8 +183,59 @@ export const updateSessionProcedure = daemonBase.sessions.update
 						: input.status === 'interrupted'
 							? ('interrupt' as const)
 							: null
+				const [reportingHost] = drainMode
+					? await tx
+							.select({ status: onlineHosts.status })
+							.from(onlineHosts)
+							.where(
+								and(
+									eq(onlineHosts.host_id, hostId),
+									eq(onlineHosts.organization_id, organizationId),
+									eq(onlineHosts.user_id, userId),
+								),
+							)
+					: []
+				const stoppedHost = reportingHost?.status === 'offline'
 
-				if (drainMode) {
+				const deliveredSelections =
+					session.status === 'resuming' && drainMode
+						? await tx
+								.select({
+									content: queuedMessages.content,
+									authorDisplayName: queuedMessages.author_display_name,
+									multiplayerPromptingActive: queuedMessages.multiplayer_prompting_active,
+								})
+								.from(queueOperations)
+								.innerJoin(queuedMessages, eq(queueOperations.selected_message_id, queuedMessages.id))
+								.where(
+									and(
+										eq(queueOperations.session_id, session.id),
+										eq(queueOperations.delivery_state, 'delivered'),
+									),
+								)
+						: []
+				// A completion retry can arrive before the daemon acknowledges the selected resume.
+				const duplicateSelectedReport = deliveredSelections.some(
+					(message) => buildAttributedPrompt([message]) === session.prompt,
+				)
+				if (duplicateSelectedReport) updateFields.status = session.status
+				if (drainMode && (stoppedHost || session.status === 'failed' || session.status === 'lost'))
+					updateFields.status = session.status
+				if (input.status === 'failed' || session.archived) {
+					await failSelectedDelivery(tx, {
+						sessionId: session.id,
+						organizationId,
+						reason: 'The session stopped before delivery. Queue changes remain committed; send again only with a new explicit write.',
+					})
+				}
+				if (
+					drainMode &&
+					!stoppedHost &&
+					!duplicateSelectedReport &&
+					!session.archived &&
+					session.status !== 'failed' &&
+					session.status !== 'lost'
+				) {
 					// Batch preference only applies in completion mode
 					let batchDelivery = true
 					if (drainMode === 'completion') {

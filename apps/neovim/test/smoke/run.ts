@@ -131,7 +131,11 @@ try {
 		const queueWrites = events.filter((event) => event.startsWith('queue-write:'))
 		assert.equal(queueWrites.length, 3, 'Independent text, staged list, and lost-response text each dispatch once')
 		assert.equal(new Set(queueWrites).size, 3, 'Restarts and lookup cannot replay queue writes')
-		assert.equal(events.filter((event) => event.startsWith('queue-lookup:')).length, 1)
+		assert.equal(
+			events.filter((event) => event.startsWith('queue-lookup:')).length,
+			2,
+			'List delivery and restored unknown text each reconcile by lookup only',
+		)
 		verifyLaunch(events)
 		verifyReview(events)
 		await verifyArtifactReview(events, state)

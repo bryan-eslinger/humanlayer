@@ -68,7 +68,7 @@ export function createQueue(source: QueueSource, notify: (event: unknown) => unk
 			if (!parsed.success)
 				throw new ProtocolError(
 					-32602,
-					'Could not save the queue. Check the message identities and use a normal write.',
+					'Could not save the queue. Check the message identities and selected message before writing.',
 				)
 			try {
 				return QueueWriteResultSchema.parse(await source.write(parsed.data))

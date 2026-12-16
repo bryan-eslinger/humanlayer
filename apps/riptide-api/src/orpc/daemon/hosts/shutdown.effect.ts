@@ -1,3 +1,4 @@
+import { lockMatchingQueueSessions, failSelectedDelivery } from '@humanlayer/db/server/queue-operations'
 import { onlineHosts } from '@humanlayer/db/tables/online-hosts'
 import { sessions } from '@humanlayer/db/tables/sessions'
 import { and, eq, inArray } from 'drizzle-orm'
@@ -27,6 +28,36 @@ export const shutdownEffectProcedure = effectOrpcDaemonBase.hosts.shutdown
 		return yield* postgres
 			.transaction((tx) =>
 				Effect.gen(function* () {
+					yield* tx.query(
+						tx.client
+							.select()
+							.from(onlineHosts)
+							.where(
+								and(
+									eq(onlineHosts.host_id, hostId),
+									eq(onlineHosts.organization_id, organizationId),
+									eq(onlineHosts.user_id, userId),
+								),
+							)
+							.for('update'),
+					)
+					const lockedSessions = yield* tx.run(() =>
+						lockMatchingQueueSessions(tx.client, {
+							condition: and(
+								eq(sessions.organization_id, organizationId),
+								eq(sessions.host_id, hostId),
+								eq(sessions.created_by, userId),
+							),
+						}),
+					)
+					for (const session of lockedSessions)
+						yield* tx.run(() =>
+							failSelectedDelivery(tx.client, {
+								sessionId: session.id,
+								organizationId,
+								reason: 'The daemon shut down before delivery. Queue changes remain committed.',
+							}),
+						)
 					// Mark active sessions on this host as failed
 					const failedSessions = yield* tx.query(
 						tx.client

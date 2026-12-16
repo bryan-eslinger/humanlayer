@@ -1,4 +1,5 @@
 import { isEffortSupported, isFastModeSupported } from '@humanlayer/ai/config'
+import { lockQueueSession, failSelectedDelivery } from '@humanlayer/db/server/queue-operations'
 import { approvals } from '@humanlayer/db/tables/approvals'
 import { conversationEvents } from '@humanlayer/db/tables/conversation-events'
 import { pullRequestSessions } from '@humanlayer/db/tables/pull-request-sessions'
@@ -39,6 +40,7 @@ export const updateSessionApiProcedure = apiBaseOrgRequired.sessions.update
 
 		try {
 			const txResult = await db.transaction(async (tx) => {
+				await lockQueueSession(tx, { sessionId: input.sessionId, organizationId: context.auth.organizationId })
 				if (input.taskId) {
 					await tx
 						.select({ id: tasks.id })
@@ -272,6 +274,13 @@ export const updateSessionApiProcedure = apiBaseOrgRequired.sessions.update
 				}
 
 				// Update session
+				if (input.archived === true || changedFields.includes('taskId') || changedFields.includes('hostId')) {
+					await failSelectedDelivery(tx, {
+						sessionId: input.sessionId,
+						organizationId: context.auth.organizationId,
+						reason: 'The session was archived or moved before delivery. Queue changes remain committed.',
+					})
+				}
 				const result = await tx
 					.update(sessions)
 					.set(updateFields)

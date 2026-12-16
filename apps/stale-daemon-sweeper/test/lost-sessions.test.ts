@@ -1,6 +1,13 @@
 import { randomUUID } from 'node:crypto'
 import { tmpdir } from 'node:os'
 
+import {
+	applyWrite,
+	enqueue,
+	lookupQueueOperation,
+	messageBaseline,
+	queueSnapshot,
+} from '@humanlayer/db/server/queue-operations'
 import { approvals } from '@humanlayer/db/tables/approvals'
 import { conversationEvents } from '@humanlayer/db/tables/conversation-events'
 import { onlineHosts } from '@humanlayer/db/tables/online-hosts'
@@ -126,6 +133,49 @@ describe('lost session reconciliation with Postgres', () => {
 		expect(rows.find(({ id }) => id === old.id)).toMatchObject({ status: 'lost', errorMessage: rule.warning })
 		expect(rows.find(({ id }) => id === boundary.id)?.status).toBe(rule.status)
 		expect(rows.find(({ id }) => id === recent.id)?.status).toBe(rule.status)
+	})
+
+	test('fails selected reservations exactly once on lost transition while retaining committed edits', async () => {
+		const session = await insertSession()
+		const scope = { sessionId: session.id, organizationId }
+		const [message] = await testDb.db.transaction((tx) =>
+			enqueue(tx, {
+				session_id: session.id,
+				organization_id: organizationId,
+				resource_owner_user_id: session.resource_owner_user_id,
+				content: 'before',
+			}),
+		)
+		if (!message) throw new Error('Missing queue fixture')
+		const operationId = randomUUID()
+		await testDb.db.transaction((tx) =>
+			applyWrite(
+				tx,
+				{
+					...scope,
+					operationId,
+					changes: [
+						{ type: 'update', id: message.id, expected: messageBaseline(message), content: 'committed' },
+					],
+					delivery: { type: 'interrupt', selectedId: message.id, expected: messageBaseline(message) },
+				},
+				{ userId: session.created_by, authorDisplayName: null, multiplayerPromptingActive: false },
+			),
+		)
+		await testDb.db.update(sessions).set({ last_activity_at: 1n }).where(eq(sessions.id, session.id))
+		expect((await sweepLostSessionsBatch(testDb.db, NOW, [], () => {})).sessionsMarkedLost).toBe(1)
+		expect((await sweepLostSessionsBatch(testDb.db, NOW, [], () => {})).sessionsMarkedLost).toBe(0)
+		expect(await lookupQueueOperation(testDb.db, { ...scope, operationId })).toMatchObject({
+			changes: 'committed',
+			delivery: { state: 'failed' },
+		})
+		const snapshot = await testDb.db.transaction((tx) => queueSnapshot(tx, scope))
+		expect(snapshot).toMatchObject([
+			{ id: message.id, content: 'committed', baseline: messageBaseline({ ...message, content: 'committed' }) },
+		])
+		expect(
+			await testDb.db.select().from(conversationEvents).where(eq(conversationEvents.session_id, session.id)),
+		).toHaveLength(0)
 	})
 
 	test('ignores non-eligible states and preserves pending approvals', async () => {

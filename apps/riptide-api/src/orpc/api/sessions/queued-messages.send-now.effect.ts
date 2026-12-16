@@ -1,4 +1,4 @@
-import { lockQueueSession } from '@humanlayer/db/server/queue-operations'
+import { lockQueueSession, pendingSelectedOperation } from '@humanlayer/db/server/queue-operations'
 import { conversationEvents } from '@humanlayer/db/tables/conversation-events'
 import { queuedMessages } from '@humanlayer/db/tables/queued-messages'
 import { sessions } from '@humanlayer/db/tables/sessions'
@@ -71,6 +71,12 @@ export const sendNowQueuedMessageEffectProcedure = effectOrpcBaseOrganizationReq
 						return yield* new ORPCForbiddenError()
 					}
 
+					if (
+						yield* tx.run(() =>
+							pendingSelectedOperation(tx.client, { sessionId: input.sessionId, organizationId }),
+						)
+					)
+						return yield* new ORPCQueuedMessageSendFailedError({ data: { reason: 'not_pending' } })
 					// pull user settings so we can respect the user's batch-delivery preferences
 					const [userSettingsRow] = yield* tx.query(
 						tx.client

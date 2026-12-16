@@ -31,7 +31,7 @@ function M.open(list, id, saved)
   if #heads > 1 then vim.ui.select(heads, { prompt = 'Choose saved message edits', format_item = function(item) return item.id .. ' ' .. item.text:sub(1, 80) end }, function(record) if record then open(record) end end); return end
   return open(heads[1])
 end
-function M.write(entry)
+function M.write(entry, forced)
   local model = entry.model
   if model.outcome == 'pending' or model.outcome == 'unknown' then vim.notify('Check the saved operation outcome before writing again.', vim.log.levels.WARN); return end
   local current = find(view().snapshots[entry.sessionId] or {}, entry.messageId)
@@ -40,7 +40,7 @@ function M.write(entry)
     vim.notify('Could not save the queued message. It changed or left the queue. Your edits are saved; use :HumanLayerQueueCompare.', vim.log.levels.WARN); return
   end
   if model.text:match('^%s*$') then vim.notify('Enter message text before writing.', vim.log.levels.WARN); return end
-  view().submit(entry, { sessionId = entry.sessionId, operationId = view().id(), delivery = { type = 'normal' },
+  view().submit(entry, { sessionId = entry.sessionId, operationId = view().id(), delivery = forced and { type = 'interrupt', selectedId = entry.messageId, expected = baseline.baseline } or { type = 'normal' },
     changes = { { type = 'update', id = entry.messageId, expected = baseline.baseline, content = model.text } } })
 end
 function M.accept(entry, messages, unchanged)

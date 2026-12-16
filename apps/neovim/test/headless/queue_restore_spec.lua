@@ -9,11 +9,13 @@ assert(#list.model.rows == 3 and #list.model.baseline == 4, 'Restart retains sta
 assert(vim.wait(5000, function() return queue.valid(list) end))
 local message = assert(require('humanlayer.queue_message').open(list, '00000000-0000-7000-8000-000000000001'))
 assert(message.model.outcome == 'unknown' and message.model.text == 'Queue response loss')
+assert(message.model.submitted.delivery.type == 'interrupt', 'Restart preserves the exact selected delivery without replay')
 vim.cmd('write'); vim.cmd('write!')
 local operation = message.model.submitted.operationId
 vim.cmd('HumanLayerQueueReconcile')
 assert(vim.wait(5000, function() return message.model.outcome == 'accepted' end))
 assert(message.model.submitted.operationId == operation and #list.model.rows == 3)
+assert(message.model.deliveryResult.state == 'failed', 'Committed changes and eventual delivery failure remain distinct')
 vim.cmd('HumanLayerQueueCompare')
 assert(vim.wo.diff and not vim.bo.modifiable, 'Conflict comparison uses a native read-only diff split')
 bridge.shutdown()

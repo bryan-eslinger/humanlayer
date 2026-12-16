@@ -67,6 +67,9 @@ test('normal writes validate exact input, preserve durable identities, and only 
 	assert.equal((await queue.read({ sessionId })).messages[0]?.content, 'Full\nmessage')
 	assert.deepEqual(await queue.write(input), { kind: 'accepted', result: committed })
 	assert.deepEqual(writes, [input])
+	const selected = { ...input, delivery: { type: 'interrupt' as const, selectedId: messageId, expected: 'baseline' } }
+	assert.deepEqual(await queue.write(selected), { kind: 'accepted', result: committed })
+	assert.deepEqual(writes.pop(), selected)
 	await assert.rejects(queue.write({ ...input, delivery: { type: 'selected', messageId } }))
 	lost = true
 	assert.deepEqual(await queue.write(input), { kind: 'unknown' })

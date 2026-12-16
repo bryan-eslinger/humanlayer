@@ -1,3 +1,4 @@
+import { lockMatchingQueueSessions, failSelectedDelivery } from '@humanlayer/db/server/queue-operations'
 import { approvals } from '@humanlayer/db/tables/approvals'
 import { onlineHosts } from '@humanlayer/db/tables/online-hosts'
 import { DAEMON_ACTIVE_SESSION_STATUSES, sessions } from '@humanlayer/db/tables/sessions'
@@ -89,6 +90,14 @@ export async function sweepStaleDaemonBatch(db: Database, cutoff: bigint): Promi
 		}
 
 		const now = BigInt(Date.now())
+		const lockedSessions = await lockMatchingQueueSessions(tx, { condition: sessionFilter })
+		for (const session of lockedSessions)
+			if (session.organization_id)
+				await failSelectedDelivery(tx, {
+					sessionId: session.id,
+					organizationId: session.organization_id,
+					reason: 'The daemon timed out before delivery. Queue changes remain committed.',
+				})
 		const failedSessions = await tx
 			.update(sessions)
 			.set({

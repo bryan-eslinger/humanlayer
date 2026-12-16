@@ -1,3 +1,4 @@
+import { lockMatchingQueueSessions, failSelectedDelivery } from '@humanlayer/db/server/queue-operations'
 import { sessions } from '@humanlayer/db/tables/sessions'
 import { tasks } from '@humanlayer/db/tables/tasks'
 import { ORPCError } from '@orpc/server'
@@ -31,6 +32,9 @@ export const archiveTaskProcedure = apiBaseOrgRequired.tasks.archive
 
 		try {
 			const txResult = await db.transaction(async (tx) => {
+				const lockedSessions = await lockMatchingQueueSessions(tx, {
+					condition: and(eq(sessions.task_id, taskId), eq(sessions.organization_id, organizationId)),
+				})
 				// 1. Verify write permission on task (via ownership or ACL)
 				const taskCheck = await checkTaskWritePermission(tx, taskId, userId, organizationId)
 				if (!taskCheck.ok) {
@@ -56,6 +60,14 @@ export const archiveTaskProcedure = apiBaseOrgRequired.tasks.archive
 				}
 
 				// 2. Update task archived status
+				if (archived)
+					for (const session of lockedSessions) {
+						await failSelectedDelivery(tx, {
+							sessionId: session.id,
+							organizationId,
+							reason: 'The task was archived before delivery. Queue changes remain committed.',
+						})
+					}
 				await tx.update(tasks).set({ archived }).where(eq(tasks.id, taskId))
 
 				// 3. If cascading, update all associated sessions

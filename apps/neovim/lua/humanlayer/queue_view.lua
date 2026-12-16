@@ -29,7 +29,14 @@ function M.refresh(entry)
   local label = outcome == 'unknown' and 'Write unconfirmed - use :HumanLayerQueueReconcile'
     or outcome == 'pending' and 'Saving queue'
     or outcome == 'rejected' and 'Not saved - compare your changes'
-    or 'Local edits autosave; :w saves without interruption'
+    or 'Local edits autosave; :w saves; :w! sends only the selected message'
+  local delivery = entry.model.deliveryResult
+  if outcome == 'accepted' and delivery then
+    label = delivery.state == 'pending' and 'Changes saved; selected delivery pending - use :HumanLayerQueueReconcile'
+      or delivery.state == 'delivered' and 'Changes saved; selected message delivered'
+      or delivery.state == 'failed' and 'Changes saved; delivery failed - message not resent'
+      or label
+  end
   if not M.valid(entry) then label = 'Queue offline or account changed - edits retained' end
   for _, win in ipairs(vim.fn.win_findbuf(entry.buffer)) do
     vim.wo[win].winbar = (entry.messageId and 'Queued message' or 'Queue') .. ' | ' .. label
@@ -37,16 +44,17 @@ function M.refresh(entry)
   end
 end
 function M.reconcile(entry)
-  if not M.valid(entry) or not entry.model.submitted or entry.model.outcome ~= 'unknown' then return end
+  if not M.valid(entry) or not entry.model.submitted or (entry.model.outcome ~= 'unknown' and not (entry.model.deliveryResult and entry.model.deliveryResult.state == 'pending')) then return end
   bridge().request('queue.operation', { sessionId = entry.sessionId, operationId = entry.model.submitted.operationId }, function(err, result)
     if err or not result or not result.result or result.result == vim.NIL then
       warn('Could not confirm the queue write. Your changes are saved; a missing result does not mean the write failed.')
       return
     end
-    M.accept(entry)
+    M.accept(entry, result.result)
   end)
 end
-function M.accept(entry)
+function M.accept(entry, result_outcome)
+  if result_outcome then entry.model.deliveryResult = vim.deepcopy(result_outcome.delivery) end
   if not vim.deep_equal(entry.draft.context, store().context) then entry.model.outcome = 'unknown'; M.persist(entry); M.refresh(entry); return end
   bridge().request('queue.read', { sessionId = entry.sessionId }, function(err, result)
     if err or not result or not vim.deep_equal(entry.draft.context, store().context) then entry.model.outcome = 'unknown'; M.persist(entry); M.refresh(entry); return end
@@ -61,7 +69,11 @@ function M.accept(entry)
     end
     M.snapshots[entry.sessionId] = result.messages
     M.persist(entry); M.refresh(entry)
-    vim.notify('Queue changes saved. Messages remain queued for normal delivery.')
+    local delivery = entry.model.deliveryResult or { state = 'none' }
+    vim.notify(delivery.state == 'pending' and 'Queue changes saved. Only the selected message is waiting for delivery; use :HumanLayerQueueReconcile to check.'
+      or delivery.state == 'delivered' and 'Queue changes saved. The selected message was delivered; other messages remain queued.'
+      or delivery.state == 'failed' and ('Queue changes saved, but the selected message was not delivered. ' .. (delivery.reason or 'Check the session before sending again.'))
+      or 'Queue changes saved. Messages remain queued for normal delivery.')
   end)
 end
 function M.submit(entry, input)
@@ -71,7 +83,7 @@ function M.submit(entry, input)
   if not M.persist(entry) then model.outcome = 'rejected'; return end
   M.refresh(entry)
   bridge().request('queue.write', input, function(err, result)
-    if not err and result and result.kind == 'accepted' then M.accept(entry); return end
+    if not err and result and result.kind == 'accepted' then M.accept(entry, result.result); return end
     model.outcome = not err and result and result.kind == 'rejected' and 'rejected' or 'unknown'
     M.persist(entry); M.refresh(entry)
     warn(model.outcome == 'unknown' and 'Could not confirm the queue write. Your edits are saved; use :HumanLayerQueueReconcile to check without resending.'
@@ -79,11 +91,11 @@ function M.submit(entry, input)
   end)
 end
 function M.write(entry, forced)
-  if forced then warn('Selected-message delivery is unavailable. Use :w to save without interruption.'); return end
   if not M.persist(entry) then return end
+  if entry.model.deliveryResult and entry.model.deliveryResult.state == 'pending' then warn('Check the selected delivery with :HumanLayerQueueReconcile before writing again. Your edits are saved.'); return end
   if not M.valid(entry) then warn('Could not save the queue. Check your connection and account; your edits are retained.'); return end
-  if entry.messageId then require('humanlayer.queue_message').write(entry); return end
-  local input, message = entry.model:prepare(entry.sessionId, M.id(), M.id)
+  if entry.messageId then require('humanlayer.queue_message').write(entry, forced); return end
+  local input, message = entry.model:prepare(entry.sessionId, M.id(), M.id, forced and vim.api.nvim_win_get_cursor(0)[1] or nil)
   if not input then warn(message); return end
   M.submit(entry, input)
 end

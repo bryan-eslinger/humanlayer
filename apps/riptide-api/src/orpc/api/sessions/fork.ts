@@ -1,3 +1,4 @@
+import { lockQueueSession, failSelectedDelivery } from '@humanlayer/db/server/queue-operations'
 import { codelayerAgentStateSnapshots } from '@humanlayer/db/tables/codelayer-agent-state-snapshots'
 import { conversationEvents } from '@humanlayer/db/tables/conversation-events'
 import { foldSessionEvents } from '@humanlayer/db/tables/fold-session-events'
@@ -583,6 +584,10 @@ async function runForkTransaction({
 	let txResult: { txid: string; session: SessionRow }
 	try {
 		txResult = await context.services.db.transaction(async (tx) => {
+			await lockQueueSession(tx, {
+				sessionId: input.sourceSessionId,
+				organizationId: context.auth.organizationId,
+			})
 			const sourceSession = await validateSourceSession(tx, input, context, errors)
 			if (sourceSession.coding_agent !== codingAgent) {
 				throw errors.FORK_FAILED({
@@ -603,6 +608,11 @@ async function runForkTransaction({
 			)
 
 			if (input.archiveSource) {
+				await failSelectedDelivery(tx, {
+					sessionId: input.sourceSessionId,
+					organizationId: context.auth.organizationId,
+					reason: 'The source session was archived before delivery. Queue changes remain committed.',
+				})
 				await tx.update(sessions).set({ archived: true }).where(eq(sessions.id, input.sourceSessionId))
 			}
 

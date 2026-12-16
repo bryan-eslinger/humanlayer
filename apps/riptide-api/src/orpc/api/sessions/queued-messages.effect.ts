@@ -1,4 +1,4 @@
-import { enqueue, lockQueueSession } from '@humanlayer/db/server/queue-operations'
+import { enqueue, lockQueueSession, pendingSelectedOperation } from '@humanlayer/db/server/queue-operations'
 import { queuedMessages } from '@humanlayer/db/tables/queued-messages'
 import { sessions } from '@humanlayer/db/tables/sessions'
 import { and, eq } from 'drizzle-orm'
@@ -179,6 +179,13 @@ export const deleteQueuedMessageEffectProcedure = effectOrpcBaseOrganizationRequ
 						return yield* new ORPCForbiddenError()
 					}
 
+					const selected = yield* tx.run(() =>
+						pendingSelectedOperation(tx.client, inputScope(input.sessionId, organizationId)),
+					)
+					if (selected?.selected_message_id === input.queuedMessageId)
+						return yield* new ORPCBadRequestError({
+							message: 'This message is waiting for delivery. Check its outcome before deleting it.',
+						})
 					const [deleted] = yield* tx.query(
 						tx.client
 							.delete(queuedMessages)

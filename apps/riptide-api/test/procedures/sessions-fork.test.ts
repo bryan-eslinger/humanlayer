@@ -1,5 +1,12 @@
 import { randomUUID } from 'node:crypto'
 
+import {
+	applyWrite,
+	enqueue,
+	lookupQueueOperation,
+	messageBaseline,
+	readPendingQueue,
+} from '@humanlayer/db/server/queue-operations'
 import { codelayerAgentStateSnapshots } from '@humanlayer/db/tables/codelayer-agent-state-snapshots'
 import { conversationEvents } from '@humanlayer/db/tables/conversation-events'
 import { foldSessionEvents } from '@humanlayer/db/tables/fold-session-events'
@@ -697,6 +704,30 @@ describe('api/sessions/fork', async () => {
 			updated_at: laterTime,
 		})
 
+		await db.update(sessions).set({ status: 'running' }).where(eq(sessions.id, archiveSourceId))
+		const scope = { sessionId: archiveSourceId, organizationId }
+		const [queued] = await db.transaction((tx) =>
+			enqueue(tx, {
+				session_id: archiveSourceId,
+				organization_id: organizationId,
+				resource_owner_user_id: userId,
+				content: 'Retained queued text',
+			}),
+		)
+		if (!queued) throw new Error('Missing queued message')
+		const operationId = uuidv7()
+		await db.transaction((tx) =>
+			applyWrite(
+				tx,
+				{
+					...scope,
+					operationId,
+					changes: [],
+					delivery: { type: 'interrupt', selectedId: queued.id, expected: messageBaseline(queued) },
+				},
+				{ userId, authorDisplayName: null, multiplayerPromptingActive: false },
+			),
+		)
 		await call(
 			forkSessionProcedure,
 			{
@@ -711,6 +742,8 @@ describe('api/sessions/fork', async () => {
 		const [source] = await db.select().from(sessions).where(eq(sessions.id, archiveSourceId)).limit(1)
 
 		expect(source!.archived).toBe(true)
+		expect((await lookupQueueOperation(db, { ...scope, operationId }))?.delivery.state).toBe('failed')
+		expect((await readPendingQueue(db, scope)).map((message) => message.id)).toEqual([queued.id])
 	})
 
 	test('rejects fork for non-existent source session', async () => {

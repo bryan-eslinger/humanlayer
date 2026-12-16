@@ -1,3 +1,4 @@
+import { failSelectedDelivery } from '@humanlayer/db/server/queue-operations'
 import { conversationEvents } from '@humanlayer/db/tables/conversation-events'
 import { onlineHosts } from '@humanlayer/db/tables/online-hosts'
 import { sessions, type SessionStatus } from '@humanlayer/db/tables/sessions'
@@ -277,7 +278,7 @@ export async function sweepLostSessionsBatch(
 			})
 			.from(sessions)
 			.where(and(candidateEligibilityCondition(now), exclusion))
-			.orderBy(asc(sessions.status), asc(sessions.last_activity_at), asc(sessions.id))
+			.orderBy(asc(sessions.id))
 			.limit(BATCH_SIZE)
 			.for('update', { skipLocked: true })
 
@@ -334,6 +335,14 @@ export async function sweepLostSessionsBatch(
 		}
 
 		const registrationStatuses = await loadRegistrationStatuses(tx, transitionRows)
+		for (const session of [...transitionRows].sort((a, b) => a.id.localeCompare(b.id)))
+			if (session.organizationId) {
+				await failSelectedDelivery(tx, {
+					sessionId: session.id,
+					organizationId: session.organizationId,
+					reason: 'The session stalled before delivery. Queue changes remain committed.',
+				})
+			}
 		const transitions: LostSessionTransition[] = transitionRows.map((transition) => {
 			const registrationStatus: LostSessionTransition['registrationStatus'] =
 				transition.organizationId === null

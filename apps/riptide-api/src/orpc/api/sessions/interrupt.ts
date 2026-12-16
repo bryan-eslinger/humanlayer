@@ -1,4 +1,4 @@
-import { enqueue } from '@humanlayer/db/server/queue-operations'
+import { enqueue, pendingSelectedOperation } from '@humanlayer/db/server/queue-operations'
 import type { SessionStatus } from '@humanlayer/db/tables/sessions'
 import { sessions } from '@humanlayer/db/tables/sessions'
 import { and, eq } from 'drizzle-orm'
@@ -76,6 +76,11 @@ export const interruptSessionProcedure = effectOrpcBaseOrganizationRequired.sess
 					return yield* new ORPCForbiddenError()
 				}
 
+				if (yield* tx.run(() => pendingSelectedOperation(tx.client, { sessionId, organizationId })))
+					return yield* new ORPCBadRequestError({
+						message:
+							'A selected message is waiting for delivery. Check its outcome before interrupting again.',
+					})
 				if (message) {
 					const authorDisplayName = multiplayerPromptingActive ? yield* resolveUserDisplayName(userId) : null
 					yield* tx.run(() =>

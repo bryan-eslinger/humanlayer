@@ -1,4 +1,4 @@
-import { lockQueueSession } from '@humanlayer/db/server/queue-operations'
+import { lockQueueSession, pendingSelectedOperation } from '@humanlayer/db/server/queue-operations'
 import { queuedMessages } from '@humanlayer/db/tables/queued-messages'
 import { sessions } from '@humanlayer/db/tables/sessions'
 import { and, eq } from 'drizzle-orm'
@@ -14,7 +14,12 @@ import {
 	SessionAccessControl,
 } from '../../../lib/session-multiplayer-prompting-auth'
 import { effectOrpcBaseOrganizationRequired, requiresBillingEffectMiddleware } from '../../effect-base'
-import { ORPCForbiddenError, ORPCNotFoundError, ORPCQueuedMessageUpdateFailedError } from '../../effect-errors'
+import {
+	ORPCBadRequestError,
+	ORPCForbiddenError,
+	ORPCNotFoundError,
+	ORPCQueuedMessageUpdateFailedError,
+} from '../../effect-errors'
 
 export const updateQueuedMessageEffectProcedure = effectOrpcBaseOrganizationRequired.sessions.queuedMessages.update
 	.use(requiresBillingEffectMiddleware)
@@ -64,6 +69,13 @@ export const updateQueuedMessageEffectProcedure = effectOrpcBaseOrganizationRequ
 						return yield* new ORPCForbiddenError()
 					}
 
+					const selected = yield* tx.run(() =>
+						pendingSelectedOperation(tx.client, { sessionId: input.sessionId, organizationId }),
+					)
+					if (selected?.selected_message_id === input.queuedMessageId)
+						return yield* new ORPCBadRequestError({
+							message: 'This message is waiting for delivery. Check its outcome before editing it.',
+						})
 					const [updated] = yield* tx.query(
 						tx.client
 							.update(queuedMessages)

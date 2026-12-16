@@ -27,7 +27,7 @@ function M.validate(saved)
   if saved.submitted then
     local submission = saved.submitted
     assert(type(submission) == 'table' and type(submission.operationId) == 'string' and type(submission.sessionId) == 'string')
-    assert(type(submission.changes) == 'table' and submission.delivery.type == 'normal')
+    assert(type(submission.changes) == 'table' and (submission.delivery.type == 'normal' or (submission.delivery.type == 'interrupt' and type(submission.delivery.selectedId) == 'string')))
     for _, change in ipairs(submission.changes) do
       assert(type(change.id) == 'string' and ({ create = true, update = true, delete = true })[change.type])
       if change.type ~= 'create' then assert(type(change.expected) == 'string') end
@@ -46,7 +46,7 @@ function M.restore(remote, saved)
 end
 function methods:snapshot()
   return copy({ baseline = self.baseline, rows = self.rows, copies = self.copies, outcome = self.outcome,
-    submitted = self.submitted, submittedRows = self.submittedRows, text = self.text, messageId = self.messageId, acceptedRows = self.acceptedRows, editors = self.editors })
+    submitted = self.submitted, submittedRows = self.submittedRows, text = self.text, messageId = self.messageId, acceptedRows = self.acceptedRows, editors = self.editors, deliveryResult = self.deliveryResult })
 end
 function methods:apply(rows) self.rows = #rows == 1 and rows[1] == '' and {} or copy(rows) end
 function methods:modified() return not equal(self.rows, M.rows(self.baseline)) end
@@ -68,7 +68,7 @@ function methods:acknowledge(message)
   end
   if not modified then self.rows = M.rows(self.baseline) end
 end
-function methods:prepare(session, operation, new_id)
+function methods:prepare(session, operation, new_id, selected_row)
   if self.outcome == 'pending' or self.outcome == 'unknown' then return nil, 'Check the saved operation outcome before writing again.' end
   local baseline, live, occurrences, changes, desired, expected, surviving = {}, {}, {}, {}, {}, {}, {}
   for _, message in ipairs(self.baseline) do baseline[message.id] = message; expected[#expected + 1] = message.id end
@@ -105,7 +105,15 @@ function methods:prepare(session, operation, new_id)
     if not equal(expected, live_ids) then return nil, 'The queue order changed. Compare the live queue before writing.' end
     order = { expectedIds = expected, desiredIds = desired }
   end
-  return { sessionId = session, operationId = operation, changes = changes, order = order, delivery = { type = 'normal' } }
+  local delivery = { type = 'normal' }
+  if selected_row then
+    local selected = desired[selected_row]
+    if not selected then return nil, 'Select a pending message before writing. Your changes are preserved.' end
+    local source = M.identity(self.rows[selected_row])
+    if not live[source] or live[source].baseline ~= baseline[source].baseline then return nil, 'The selected message changed or left the queue. Compare your changes before writing.' end
+    delivery = { type = 'interrupt', selectedId = selected, expected = selected == source and baseline[source].baseline or nil }
+  end
+  return { sessionId = session, operationId = operation, changes = changes, order = order, delivery = delivery }
 end
 function methods:accept(remote)
   self.outcome = 'accepted'
