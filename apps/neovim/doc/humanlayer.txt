@@ -239,4 +239,10 @@ Failed live runs retain private temporary evidence/drafts at the reported path.
 Reconcile unknown mutations before deleting it or rerunning; never share its
 contents. Successful runs remove local temporary state, never remote fixtures.
 
+Live setup also requires HUMANLAYER_NVIM_LIVE_EFFORT from the selected host model's supported efforts. HUMANLAYER_NVIM_LIVE_WORKFLOW selects freeform (default), rpi, or prd-tdd. Freeform checks captured feedback and native queue copy/reorder; guided runs check one explicit next phase, not the full workflow. All restart with an unsent draft. See README for every prerequisite and exact commands.
+
+Deploy additive backend migrations/contracts and all queue producers/consumers before the dependent plugin. Install matching Lua and rebuilt bridge together; missing capabilities must fail rather than fall back to legacy delivery.
+
+Acceptance requires one full week as the primary task workspace in your actual Neovim configuration. Include everyday RPI, research through PRD/TDD and implementation/review/PR, and quick freeform work. Record each required browser fallback and its blocked operation; unresolved in-scope fallbacks block acceptance. Explicit visual viewers and existing GitHub tools are intended. Attachments, mid-session settings, and instance/configuration administration are excluded. Judge native reading/composing/review/navigation and responsiveness; synthetic tests and short live runs do not satisfy this gate.
+
  vim:tw=78:ts=8:noet:ft=help:norl:

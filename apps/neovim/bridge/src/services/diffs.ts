@@ -72,6 +72,7 @@ export function createDiffs(source: DiffSource, snapshots: () => Snapshots, noti
 				})
 		}
 		async function refresh() {
+			if (task.controller.signal.aborted) return
 			if (task.metadataFailed || task.bodyFailed) {
 				emit({ kind: 'unavailable', availability: 'error' })
 				return
@@ -200,7 +201,9 @@ export function createDiffs(source: DiffSource, snapshots: () => Snapshots, noti
 			return null
 		},
 		closeAll() {
+			const pending = [...tasks.values()].map((task) => task.queue)
 			for (const id of tasks.keys()) close(id)
+			return Promise.all(pending).then(() => undefined)
 		},
 	}
 }

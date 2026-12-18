@@ -11,6 +11,7 @@ import { verifyLaunch } from './launch.test.ts'
 import { verifyOrchestration } from './orchestration.test.ts'
 import { verifyRequests } from './requests.test.ts'
 import { verifyReview } from './review.test.ts'
+import { verifyPrivateEvidence, verifyWorkspace } from './workspace.test.ts'
 
 const suite = process.argv[2]
 assert(['headless', 'smoke'].includes(suite), 'Choose headless or smoke')
@@ -43,6 +44,7 @@ for (const language of ['markdown', 'markdown_inline']) {
 	})
 }
 const temporary = await mkdtemp(join(tmpdir(), 'humanlayer-neovim-'))
+let completed = false
 try {
 	const runtime = join(temporary, 'install')
 	await mkdir(runtime)
@@ -148,7 +150,14 @@ try {
 			'Uncertain responses cannot replay across recovery or a fresh editor',
 		)
 		await verifyOrchestration(nvim, args, environment, temporary)
+		await verifyWorkspace(nvim, args, environment, temporary)
+		await verifyPrivateEvidence(state)
 	}
+	completed = true
 } finally {
-	await rm(temporary, { recursive: true, force: true })
+	if (completed) await rm(temporary, { recursive: true, force: true })
+	else
+		process.stderr.write(
+			`Private editor failure evidence retained at ${temporary}; inspect locally before removing it.\n`,
+		)
 }

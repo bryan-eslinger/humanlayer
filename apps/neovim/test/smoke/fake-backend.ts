@@ -198,10 +198,30 @@ const registry = createHandlers(
 					})),
 		},
 		initialize: async (input) => {
-			snapshots = await snapshotStore(state, identity, (input as { instanceId: string }).instanceId)
-			return identity
+			const current = {
+				...identity,
+				accountId: existsSync(join(state, 'other-account')) ? 'other-user' : identity.accountId,
+			}
+			snapshots = await snapshotStore(state, current, (input as { instanceId: string }).instanceId)
+			return current
 		},
 		snapshots: () => snapshots,
+		search: {
+			authorize: async () => {},
+			sessionTask: async () => ({ taskId: 't1' }),
+			saved: async () => ({ hits: [], persistedIds: [], coverage: 'complete', nextCursor: null, scanned: 0 }),
+			async *captures(query) {
+				record(`search:${query.scope}:${query.source}`)
+				const content = '# Plan\nCaptured text\nFinal line'
+				const taskId = query.taskId ?? workflowTasks[0]!.id
+				const capture = await snapshots.captureArtifact(
+					{ taskId, artifactId: 'artifact-text', fileName: 'plan.md' },
+					content,
+				)
+				yield { kind: 'artifact', taskId, captureId: capture.handle, label: 'plan.md', content }
+				yield { unavailable: 'Visual artifact has no searchable text' }
+			},
+		},
 		artifacts: {
 			list: async (taskId) => [
 				{ id: 'artifact-text', taskId, fileName: 'plan.md', contentType: 'text/markdown' },
@@ -337,7 +357,8 @@ const registry = createHandlers(
 						publish([
 							...fixture.entities,
 							{ kind: 'project', id: projectId, name: 'Orchestration project' },
-							...(process.env.HUMANLAYER_TEST_SUITE?.startsWith('launch')
+							...(process.env.HUMANLAYER_TEST_SUITE?.startsWith('launch') ||
+							process.env.HUMANLAYER_TEST_SUITE?.startsWith('journey')
 								? [
 										...workflowTasks.map(
 											(task): Entity => ({

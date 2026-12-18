@@ -109,7 +109,7 @@ export function createHandlers(backend: Backend, notify: (method: string, params
 				reviews?.clear()
 				artifacts?.clear()
 				tasks?.clear()
-				diffs?.closeAll()
+				void diffs?.closeAll()
 				overview.close()
 				sessions?.closeAll()
 				void notify('bridge.disconnected', {
@@ -125,7 +125,7 @@ export function createHandlers(backend: Backend, notify: (method: string, params
 			reviews?.clear()
 			artifacts?.clear()
 			tasks?.clear()
-			diffs?.closeAll()
+			void diffs?.closeAll()
 			overview.close()
 			sessions?.closeAll()
 			void notify('bridge.disconnected', {
@@ -177,7 +177,7 @@ export function createHandlers(backend: Backend, notify: (method: string, params
 				overview.close()
 				sessions?.closeAll()
 				tasks?.clear()
-				diffs?.closeAll()
+				void diffs?.closeAll()
 				reviews?.clear()
 				artifacts?.clear()
 				ready = false
@@ -272,7 +272,7 @@ export function createHandlers(backend: Backend, notify: (method: string, params
 				reviews?.clear()
 				artifacts?.clear()
 				tasks?.clear()
-				diffs?.closeAll()
+				void diffs?.closeAll()
 				overview.close()
 				sessions?.closeAll()
 				return null
@@ -286,7 +286,7 @@ export function createHandlers(backend: Backend, notify: (method: string, params
 			reviews?.clear()
 			artifacts?.clear()
 			tasks?.clear()
-			diffs?.closeAll()
+			void diffs?.closeAll()
 			overview.close()
 			sessions?.closeAll()
 		},

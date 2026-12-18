@@ -119,7 +119,7 @@ test('metadata-only interest, rename/multiple repositories, complete-pair retent
 		service.close({ taskId: 'task' })
 		assert(files.signal.aborted)
 	} finally {
-		service.closeAll()
+		await service.closeAll()
 		await rm(root, { recursive: true, force: true })
 	}
 })
@@ -245,7 +245,7 @@ test('same path in two repositories produces distinct bodies and handles; obsole
 		await setTimeout(20)
 		assert.equal(events.length, count)
 	} finally {
-		service.closeAll()
+		await service.closeAll()
 		await rm(root, { recursive: true, force: true })
 	}
 })
@@ -308,8 +308,55 @@ test('a failed metadata or body follower cannot become current again from the ot
 			assert(events.length > count)
 			assert(events.slice(count).every((event) => event.kind === 'unavailable' && event.availability === 'error'))
 		} finally {
-			service.closeAll()
+			await service.closeAll()
 			await rm(root, { recursive: true, force: true })
 		}
+	}
+})
+test('close drains an in-flight capture before private storage cleanup and cancels queued captures', async () => {
+	const root = await mkdtemp(join(tmpdir(), 'nvim-diff-close-'))
+	const snapshots = await snapshotStore(root, identity, 'editor')
+	let release!: () => void
+	const paused = new Promise<void>((resolve) => {
+		release = resolve
+	})
+	let captures = 0
+	const events: unknown[] = []
+	const service = createDiffs(
+		{
+			async follow(_task, bodies, _signal, publish) {
+				publish('versions', bodies ? [fixture.baseline, fixture.version] : [fixture.file])
+			},
+		},
+		() => ({
+			...snapshots,
+			async capture(...args) {
+				captures++
+				await paused
+				return snapshots.capture(...args)
+			},
+		}),
+		(event) => events.push(event),
+	)
+	try {
+		service.subscribe({ taskId: 'task' })
+		await setTimeout(0)
+		service.open({ taskId: 'task', repoId: fixture.file.repoId, path: fixture.file.path, viewId: 'view' })
+		await until(() => captures === 1)
+		const count = events.length
+		let drained = false
+		const closing = service.closeAll().then(() => {
+			drained = true
+		})
+		await setTimeout(0)
+		assert.equal(drained, false, 'Shutdown must wait for snapshot IO already in progress')
+		release()
+		await closing
+		assert.equal(captures, 1, 'Aborted queued refreshes must not create more snapshots')
+		assert.equal(events.length, count, 'A closed follower cannot publish its late capture')
+	} finally {
+		release()
+		await service.closeAll()
+		await rm(root, { recursive: true, force: true })
 	}
 })

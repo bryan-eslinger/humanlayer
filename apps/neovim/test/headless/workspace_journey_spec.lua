@@ -1,0 +1,82 @@
+require('humanlayer.config').setup({ node = vim.env.HUMANLAYER_TEST_NODE, bridge = vim.env.HUMANLAYER_TEST_RUNTIME .. '/dist/test-bridge.js' })
+local store, bridge = require('humanlayer.store'), require('humanlayer.bridge')
+local composer, launcher = require('humanlayer.composer'), require('humanlayer.launcher')
+local helper = dofile(vim.env.HUMANLAYER_TEST_SPEC .. '/picker_helpers.lua')
+require('humanlayer.tree').open()
+assert(vim.wait(5000, function() return not store.stale end))
+if vim.env.HUMANLAYER_TEST_SUITE == 'journey-restore' then
+  local confirmations = 0
+  vim.ui.select = function(_, _, callback) confirmations = confirmations + 1; callback(nil) end
+  local buffer = composer.open('s1')
+  assert(composer.entries[buffer].draft.outcome == 'unknown')
+  assert(composer.entries[buffer].draft.text == 'lose-response')
+  vim.cmd('write')
+  assert(confirmations == 1, 'An uncertain ordinary send requires an explicit resend choice; cancel must not send')
+  -- Recovery is read-only even when the preceding session launched and reviewed work.
+  local records = require('humanlayer.drafts').list(store.context, 'launches')
+  assert(#records > 0)
+else
+  local entry = launcher.edit({ hostId = 'host-selected', directory = '/existing/host/directory', name = 'Quick journey', preset = 'freeform', agent = 'claude', provider = 'anthropic', model = 'opus', effort = 'high', permissionsMode = 'default' })
+  vim.api.nvim_buf_set_lines(entry.buffer, 0, -1, false, { 'Quick freeform work without a document pipeline' })
+  vim.cmd('write')
+  assert(vim.wait(5000, function() return entry.state == 'created' end))
+  dofile(vim.env.HUMANLAYER_TEST_SPEC .. '/workflow_smoke_spec.lua')
+  -- Search through the real RPC coordinator and Telescope into a retained artifact.
+  local content = require('humanlayer.pickers.content')
+  local task = '019b0df1-0000-7000-8000-000000000050'
+  local picker = content.open('artifacts', task, 'task')
+  picker:set_prompt('Captured text')
+  local search
+  assert(vim.wait(5000, function()
+    for _, active in pairs(content.active) do search = active end
+    return search and search.coverage == 'partial' and #search.hits == 1
+  end), 'Installed search did not return its exact capture and partial coverage')
+  assert(search.hits[1].target.taskId == task and search.hits[1].target.startByte == 7)
+  assert(vim.wait(2000, function() return type(picker.manager) == 'table' and picker.manager:num_results() == 1 end))
+  picker:set_selection(picker:get_row(1))
+  vim.api.nvim_feedkeys(vim.api.nvim_replace_termcodes('<Esc>', true, false, true), 'xt', false)
+  require('telescope.actions').select_default(picker.prompt_bufnr)
+  assert(vim.wait(5000, function() return vim.b.humanlayer_artifact ~= nil end))
+  assert(vim.api.nvim_win_get_cursor(0)[1] == 2)
+  assert(not vim.bo.modifiable)
+  vim.cmd('2HumanLayerComment')
+  local comments, review = require('humanlayer.comments'), require('humanlayer.review')
+  assert(vim.wait(5000, function() return comments.entries[vim.api.nvim_get_current_buf()] ~= nil end))
+  local comment = comments.entries[vim.api.nvim_get_current_buf()]
+  assert(comment.draft.review.excerpt == 'Captured text')
+  vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'Artifact feedback from research-to-review journey' })
+  vim.cmd('write')
+  assert(vim.wait(5000, function() return comment.draft.outcome == 'saved' end))
+  review.open(task)
+  assert(vim.wait(5000, function() return store.reviews[task] and #store.reviews[task].entities == 1 end))
+  review.prepare(task)
+  local feedback = require('humanlayer.feedback')
+  assert(vim.wait(5000, function() return feedback.entries[vim.api.nvim_get_current_buf()] ~= nil end))
+  local sent = feedback.entries[vim.api.nvim_get_current_buf()]
+  vim.cmd('write')
+  assert(vim.wait(5000, function() return sent.draft.outcome == 'queued' end))
+  assert(not store.reviews[task].entities[1].resolved)
+  local buffer = composer.open('s1')
+  vim.api.nvim_buf_set_lines(buffer, 0, -1, false, { 'lose-response' })
+  vim.cmd('write')
+  assert(vim.wait(5000, function() return composer.entries[buffer].draft.outcome == 'unknown' and not store.stale end))
+  local draft = composer.entries[buffer].draft
+  local marker = vim.env.HUMANLAYER_TEST_STATE .. '/other-account'
+  vim.fn.writefile({ 'test-only identity switch' }, marker)
+  bridge.restart()
+  assert(vim.wait(5000, function() return not store.stale and store.context.accountId == 'other-user' end))
+  vim.api.nvim_set_current_buf(buffer)
+  vim.cmd('write!')
+  assert(draft.text == 'lose-response', 'Switching identity must retain old-account text without submitting it')
+  assert(#require('humanlayer.drafts').list(store.context, 's1') == 0, 'Another account cannot recover the original draft')
+  vim.fn.delete(marker)
+  bridge.restart()
+  assert(vim.wait(5000, function() return not store.stale and store.context.accountId == 'test-user' end))
+  local picker2 = require('humanlayer.pickers.destinations').open('sessions')
+  helper.choose(picker2, 's2')
+  vim.cmd('tabnew')
+  assert(vim.wait(5000, function() return next(require('humanlayer.subscriptions').sessions) == nil end))
+end
+bridge.shutdown()
+assert(vim.wait(5000, function() return bridge.child == nil end))
+print('Installed cross-feature workspace journey passed: ' .. vim.env.HUMANLAYER_TEST_SUITE)
